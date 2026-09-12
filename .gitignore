@@ -1,0 +1,7 @@
+# Binaries
+goose
+*.exe
+*.test
+
+# OS junk
+.DS_Store
