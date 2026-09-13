@@ -1,8 +1,11 @@
 package main
 
 import (
+	"context"
 	"slices"
 	"strings"
+
+	"golang.design/x/clipboard"
 )
 
 func (m *editorModel) moveUp() {
@@ -118,10 +121,19 @@ func (m *editorModel) insertText(text []rune) {
 	if m.selecting {
 		m.deleteSelection()
 	}
-	currentLine := []rune(m.content[m.cursorLine])
-	newLine := slices.Insert(currentLine, m.cursorCol, text...)
-	m.content[m.cursorLine] = string(newLine)
-	m.cursorCol += len(text)
+	lines := strings.Split(string(text), "\n")
+	current := []rune(m.content[m.cursorLine])
+	left, right := current[:m.cursorCol], current[m.cursorCol:]
+	if len(lines) == 1 {
+		m.content[m.cursorLine] = string(slices.Insert(current, m.cursorCol, text...))
+		m.cursorCol += len(text)
+	} else {
+		m.content[m.cursorLine] = string(left) + lines[0]
+		insert := append(lines[1:], string(right))
+		m.content = slices.Insert(m.content, m.cursorLine+1, insert...)
+		m.cursorLine += len(lines) - 1
+		m.cursorCol = len([]rune(lines[len(lines)-1]))
+	}
 	m.modified = true
 }
 
@@ -188,6 +200,25 @@ func (m editorModel) isSelected(line, col int) bool {
 	return true
 }
 
+func (m editorModel) getSelection() string {
+	sl, sc, el, ec := m.selectLine, m.selectCol, m.cursorLine, m.cursorCol
+	if sl > el || sl == el && sc > ec {
+		sl, sc, el, ec = el, ec, sl, sc
+	}
+	if sl == el {
+		return string([]rune(m.content[sl])[sc:ec])
+	}
+	var b strings.Builder
+	b.WriteString(string([]rune(m.content[sl])[sc:]))
+	b.WriteByte('\n')
+	for i := sl + 1; i < el; i++ {
+		b.WriteString(m.content[i])
+		b.WriteByte('\n')
+	}
+	b.WriteString(string([]rune(m.content[el])[:ec]))
+	return b.String()
+}
+
 func (m *editorModel) selectUp() {
 	if !m.selecting {
 		m.selectLine = m.cursorLine
@@ -252,4 +283,27 @@ func (m *editorModel) updateSelection() {
 	if m.cursorLine == m.selectLine && m.cursorCol == m.selectCol {
 		m.selecting = false
 	}
+}
+
+func (m *editorModel) copy() {
+	if !m.selecting {
+		return
+	}
+	clipboard.Write(context.Background(), clipboard.FmtText, []byte(m.getSelection()))
+}
+
+func (m *editorModel) cut() {
+	if !m.selecting {
+		return
+	}
+	m.copy()
+	m.deleteSelection()
+}
+
+func (m *editorModel) paste() {
+	data, err := clipboard.Read(context.Background(), clipboard.FmtText)
+	if err != nil {
+		return
+	}
+	m.insertText([]rune(string(data)))
 }

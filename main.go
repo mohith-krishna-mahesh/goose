@@ -4,9 +4,15 @@ import (
 	"fmt"
 	"os"
 	"strconv"
+
+	"golang.design/x/clipboard"
 )
 
 func main() {
+	if err := clipboard.Init(); err != nil {
+		fmt.Println("Clipboard unavailable:", err)
+		return
+	}
 	args := os.Args
 	switch len(args) {
 	case 1:

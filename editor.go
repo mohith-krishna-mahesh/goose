@@ -49,6 +49,12 @@ func (m editorModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.backspace()
 		case "ctrl+a":
 			m.selectAll()
+		case "ctrl+c":
+			m.copy()
+		case "ctrl+x":
+			m.cut()
+		case "ctrl+v":
+			m.paste()
 		default:
 			m.insertText([]rune(msg.Key().Text))
 		}
