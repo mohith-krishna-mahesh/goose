@@ -1,6 +1,7 @@
 package main
 
 import (
+	"slices"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -15,6 +16,14 @@ type editorModel struct {
 	selecting  bool
 	selectLine int
 	selectCol  int
+	history []editorState
+	historyIndex int
+}
+
+type editorState struct {
+	content    []string
+	cursorLine int
+	cursorCol  int
 }
 
 func (m editorModel) Init() tea.Cmd {
@@ -55,6 +64,10 @@ func (m editorModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.cut()
 		case "ctrl+v":
 			m.paste()
+		case "ctrl+z":
+			m.undo()
+		case "ctrl+y":
+			m.redo()
 		default:
 			m.insertText([]rune(msg.Key().Text))
 		}
@@ -72,12 +85,15 @@ func (m editorModel) View() tea.View {
 }
 
 func startEditor(file string, content string) {
+	lines := strings.Split(content, "\n")
 	editor := tea.NewProgram(editorModel{
-		content: strings.Split(content, "\n"),
+		content: lines,
 		file: file,
-		cursorLine: 0,
-		cursorCol: 0,
-		modified: false,
+		history: []editorState{{
+			content: slices.Clone(lines),
+			cursorLine: 0,
+			cursorCol:  0,
+		}},
 	})
 	_, err := editor.Run()
 	if err != nil {

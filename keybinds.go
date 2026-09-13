@@ -74,6 +74,7 @@ func (m *editorModel) collapseSelection(toEnd bool) {
 }
 
 func (m *editorModel) enter() {
+	m.beginEdit()
 	if m.selecting {
 		m.deleteSelection()
 	}
@@ -85,24 +86,31 @@ func (m *editorModel) enter() {
 	m.cursorLine++
 	m.cursorCol = 0
 	m.modified = true
+	m.saveState()
 }
 
 func (m *editorModel) backspace() {
 	if m.selecting {
+		m.beginEdit()
 		m.deleteSelection()
+		m.saveState()
 		return
 	}
 	if m.cursorCol > 0 {
+		m.beginEdit()
 		currentLine := []rune(m.content[m.cursorLine])
 		m.content[m.cursorLine] = string(slices.Delete(currentLine, m.cursorCol-1, m.cursorCol))
 		m.cursorCol--
 		m.modified = true
+		m.saveState()
 	} else if m.cursorLine > 0 {
+		m.beginEdit()
 		m.cursorLine--
 		m.cursorCol = len([]rune(m.content[m.cursorLine]))
 		m.content[m.cursorLine] += m.content[m.cursorLine+1]
 		m.content = slices.Delete(m.content, m.cursorLine+1, m.cursorLine+2)
 		m.modified = true
+		m.saveState()
 	}
 }
 
@@ -118,6 +126,7 @@ func (m *editorModel) insertText(text []rune) {
 	if len(text) == 0 {
 		return
 	}
+	m.beginEdit()
 	if m.selecting {
 		m.deleteSelection()
 	}
@@ -135,6 +144,7 @@ func (m *editorModel) insertText(text []rune) {
 		m.cursorCol = len([]rune(lines[len(lines)-1]))
 	}
 	m.modified = true
+	m.saveState()
 }
 
 func (m *editorModel) deleteSelection() {
@@ -298,6 +308,8 @@ func (m *editorModel) cut() {
 	}
 	m.copy()
 	m.deleteSelection()
+	m.modified = true
+	m.saveState()
 }
 
 func (m *editorModel) paste() {
@@ -306,4 +318,46 @@ func (m *editorModel) paste() {
 		return
 	}
 	m.insertText([]rune(string(data)))
+}
+
+func (m *editorModel) saveState() {
+	m.history = m.history[:m.historyIndex+1]
+	m.history = append(m.history, editorState{
+		content:    slices.Clone(m.content),
+		cursorLine: m.cursorLine,
+		cursorCol:  m.cursorCol,
+	})
+	m.historyIndex++
+}
+
+func (m *editorModel) beginEdit() {
+	if m.historyIndex < len(m.history)-1 {
+		m.history = m.history[:m.historyIndex+1]
+	}
+}
+
+func (m *editorModel) undo() {
+	if m.historyIndex == 0 {
+		return
+	}
+	m.historyIndex--
+	state := m.history[m.historyIndex]
+	m.content = slices.Clone(state.content)
+	m.cursorLine = state.cursorLine
+	m.cursorCol = state.cursorCol
+	m.selecting = false
+	m.modified = true
+}
+
+func (m *editorModel) redo() {
+	if m.historyIndex >= len(m.history)-1 {
+		return
+	}
+	m.historyIndex++
+	state := m.history[m.historyIndex]
+	m.content = slices.Clone(state.content)
+	m.cursorLine = state.cursorLine
+	m.cursorCol = state.cursorCol
+	m.selecting = false
+	m.modified = true
 }
