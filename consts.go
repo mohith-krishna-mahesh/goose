@@ -37,3 +37,7 @@ const couldNotOpenFileMessage = "Could not open file: "
 const couldNotOpenRecentsMessage = "Could not open recents file: "
 
 const fileNotFoundMessage = "File not found."
+
+const couldNotStartEditorMessage = "Could not start editor: "
+
+const couldNotViewEditorMessage = "Could not view editor: "

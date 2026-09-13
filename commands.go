@@ -10,7 +10,7 @@ import (
 func openScratchBuffer() {
 	file, err := os.CreateTemp(".", "goose-scratch-*")
 	if err != nil {
-		fmt.Println(couldNotCreateBufferMessage, err)
+		reportError(couldNotCreateBufferMessage, err)
 		return
 	}
 	file.Close()
@@ -24,14 +24,14 @@ func openFile(file string) {
 	if exists {
 		data, err = os.ReadFile(file)
 		if err != nil {
-			fmt.Println(couldNotOpenFileMessage, err)
+			reportError(couldNotOpenFileMessage, err)
 			return
 		}
 	} else {
 		var f *os.File
 		f, err = os.Create(file)
 		if err != nil {
-			fmt.Println(couldNotCreateFileMessage, err)
+			reportError(couldNotCreateFileMessage, err)
 			return
 		}
 		data = []byte{}
@@ -46,7 +46,7 @@ func handleQuack(file string) {
 	if exists {
 		data, err := os.ReadFile(file)
 		if err != nil {
-			fmt.Println(couldNotOpenFileMessage, err)
+			reportError(couldNotOpenFileMessage, err)
 			return
 		}
 		updateRecents(file)
@@ -62,7 +62,7 @@ func handleGander(n int) {
 	}
 	file, err := os.Open(recentsFilePath())
 	if err != nil {
-		fmt.Println(couldNotOpenRecentsMessage, err)
+		reportError(couldNotOpenRecentsMessage, err)
 		return
 	}
 	defer file.Close()
@@ -74,7 +74,7 @@ func handleGander(n int) {
 		fmt.Println(filepath.Base(scanner.Text()))
 	}
 	if err := scanner.Err(); err != nil {
-		fmt.Println(couldNotOpenRecentsMessage, err)
+		reportError(couldNotOpenRecentsMessage, err)
 	}
 }
 

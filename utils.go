@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -57,4 +58,8 @@ func updateRecents(file string) {
 	if err != nil {
 		return
 	}
+}
+
+func reportError(message string, err error) {
+    fmt.Println(message, err)
 }

@@ -94,3 +94,15 @@ goose/
 ├── config.go                   # config directory/file handling
 └── commands.go                 # goose / <file> / quack / gander / help dispatch
 ```
+
+
+import (
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
+	"charm.land/glamour/v2"
+	"charm.land/huh/v2"
+	"charm.land/bubbles/v2/filepicker"
+	"charm.land/bubbles/v2/viewport"
+	"charm.land/bubbles/v2/key"
+	"charm.land/bubbles/v2/help"
+)

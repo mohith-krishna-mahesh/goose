@@ -2,6 +2,8 @@
 goose
 *.exe
 *.test
+*.txt
+goose-scratch-*
 
 # OS junk
 .DS_Store
