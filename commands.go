@@ -8,13 +8,7 @@ import (
 )
 
 func openScratchBuffer() {
-	file, err := os.CreateTemp(".", "goose-scratch-*")
-	if err != nil {
-		reportError(couldNotCreateBufferMessage, err)
-		return
-	}
-	file.Close()
-	startEditor(file.Name(), "")
+	startEditor("", "")
 }
 
 func openFile(file string) {

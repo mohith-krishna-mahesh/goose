@@ -2,9 +2,13 @@ package main
 
 import (
 	"context"
+	"fmt"
+	"os"
 	"slices"
 	"strings"
 
+	tea "charm.land/bubbletea/v2"
+	"charm.land/huh/v2"
 	"golang.design/x/clipboard"
 )
 
@@ -231,9 +235,7 @@ func (m editorModel) getSelection() string {
 
 func (m *editorModel) selectUp() {
 	if !m.selecting {
-		m.selectLine = m.cursorLine
-		m.selectCol = m.cursorCol
-		m.selecting = true
+		m.selectLine, m.selectCol, m.selecting = m.cursorLine, m.cursorCol, true
 	}
 	if m.cursorLine > 0 {
 		m.cursorLine--
@@ -246,9 +248,7 @@ func (m *editorModel) selectUp() {
 
 func (m *editorModel) selectDown() {
 	if !m.selecting {
-		m.selectLine = m.cursorLine
-		m.selectCol = m.cursorCol
-		m.selecting = true
+		m.selectLine, m.selectCol, m.selecting = m.cursorLine, m.cursorCol, true
 	}
 	if m.cursorLine < len(m.content)-1 {
 		m.cursorLine++
@@ -261,9 +261,7 @@ func (m *editorModel) selectDown() {
 
 func (m *editorModel) selectLeft() {
 	if !m.selecting {
-		m.selectLine = m.cursorLine
-		m.selectCol = m.cursorCol
-		m.selecting = true
+		m.selectLine, m.selectCol, m.selecting = m.cursorLine, m.cursorCol, true
 	}
 	if m.cursorCol > 0 {
 		m.cursorCol--
@@ -276,9 +274,7 @@ func (m *editorModel) selectLeft() {
 
 func (m *editorModel) selectRight() {
 	if !m.selecting {
-		m.selectLine = m.cursorLine
-		m.selectCol = m.cursorCol
-		m.selecting = true
+		m.selectLine, m.selectCol, m.selecting = m.cursorLine, m.cursorCol, true
 	}
 	if m.cursorCol < len([]rune(m.content[m.cursorLine])) {
 		m.cursorCol++
@@ -306,9 +302,9 @@ func (m *editorModel) cut() {
 	if !m.selecting {
 		return
 	}
+	m.beginEdit()
 	m.copy()
 	m.deleteSelection()
-	m.modified = true
 	m.saveState()
 }
 
@@ -346,7 +342,7 @@ func (m *editorModel) undo() {
 	m.cursorLine = state.cursorLine
 	m.cursorCol = state.cursorCol
 	m.selecting = false
-	m.modified = true
+	m.modified = m.historyIndex != m.savedHistoryIndex
 }
 
 func (m *editorModel) redo() {
@@ -359,5 +355,62 @@ func (m *editorModel) redo() {
 	m.cursorLine = state.cursorLine
 	m.cursorCol = state.cursorCol
 	m.selecting = false
-	m.modified = true
+	m.modified = m.historyIndex != m.savedHistoryIndex
+}
+
+func (m *editorModel) save() tea.Cmd {
+	if m.file == "" {
+		var filename string
+		m.promptSaveAs = true
+		m.prompt = huh.NewForm(
+			huh.NewGroup(
+				huh.NewInput().
+					Key("filename").
+					Title("Save as").
+					Value(&filename).
+					Validate(func(s string) error {
+						if strings.TrimSpace(s) == "" {
+							return fmt.Errorf("filename cannot be empty")
+						}
+						return nil
+					}),
+			),
+		)
+		return m.prompt.Init()
+	}
+	if err := os.WriteFile(m.file, []byte(strings.Join(m.content, "\n")), filePermissions); err != nil {
+		return nil
+	}
+	m.savedHistoryIndex = m.historyIndex
+	m.modified = false
+	return nil
+}
+
+func (m *editorModel) quit() tea.Cmd {
+	if !m.modified {
+		return tea.Quit
+	}
+	m.quitAfterSave = true
+	if m.file == "" {
+		m.prompt = huh.NewForm(
+			huh.NewGroup(
+				huh.NewConfirm().
+					Key("save").
+					Title("Save changes before quitting?").
+					Affirmative("Save").
+					Negative("Don't Save"),
+			),
+		)
+	} else {
+		m.prompt = huh.NewForm(
+			huh.NewGroup(
+				huh.NewConfirm().
+					Key("save").
+					Title("Save changes before quitting?").
+					Affirmative("Save").
+					Negative("Don't Save"),
+			),
+		)
+	}
+	return m.prompt.Init()
 }
