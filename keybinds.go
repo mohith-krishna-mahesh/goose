@@ -1,8 +1,15 @@
 package main
 
-import "slices"
+import (
+	"slices"
+	"strings"
+)
 
 func (m *editorModel) moveUp() {
+	if m.selecting {
+		m.selecting = false
+		return
+	}
 	if m.cursorLine > 0 {
 		m.cursorLine--
 		if m.cursorCol > len([]rune(m.content[m.cursorLine])) {
@@ -12,6 +19,10 @@ func (m *editorModel) moveUp() {
 }
 
 func (m *editorModel) moveDown() {
+	if m.selecting {
+		m.selecting = false
+		return
+	}
 	if m.cursorLine < len(m.content)-1 {
 		m.cursorLine++
 		if m.cursorCol > len([]rune(m.content[m.cursorLine])) {
@@ -21,6 +32,10 @@ func (m *editorModel) moveDown() {
 }
 
 func (m *editorModel) moveLeft() {
+	if m.selecting {
+		m.collapseSelection(false)
+		return
+	}
 	if m.cursorCol > 0 {
 		m.cursorCol--
 	} else if m.cursorLine > 0 {
@@ -30,17 +45,35 @@ func (m *editorModel) moveLeft() {
 }
 
 func (m *editorModel) moveRight() {
+	if m.selecting {
+		m.collapseSelection(true)
+		return
+	}
 	if m.cursorCol < len([]rune(m.content[m.cursorLine])) {
 		m.cursorCol++
-	} else {
+	} else if m.cursorLine < len(m.content)-1 {
+		m.cursorLine++
 		m.cursorCol = 0
-		if m.cursorLine < len(m.content)-1 {
-			m.cursorLine++
-		}
 	}
 }
 
+func (m *editorModel) collapseSelection(toEnd bool) {
+	sl, sc, el, ec := m.selectLine, m.selectCol, m.cursorLine, m.cursorCol
+	if sl > el || sl == el && sc > ec {
+		sl, el, sc, ec = el, sl, ec, sc
+	}
+	if toEnd {
+		m.cursorLine, m.cursorCol = el, ec
+	} else {
+		m.cursorLine, m.cursorCol = sl, sc
+	}
+	m.selecting = false
+}
+
 func (m *editorModel) enter() {
+	if m.selecting {
+		m.deleteSelection()
+	}
 	currentLine := []rune(m.content[m.cursorLine])
 	left := string(currentLine[:m.cursorCol])
 	right := string(currentLine[m.cursorCol:])
@@ -82,6 +115,9 @@ func (m *editorModel) insertText(text []rune) {
 	if len(text) == 0 {
 		return
 	}
+	if m.selecting {
+		m.deleteSelection()
+	}
 	currentLine := []rune(m.content[m.cursorLine])
 	newLine := slices.Insert(currentLine, m.cursorCol, text...)
 	m.content[m.cursorLine] = string(newLine)
@@ -92,9 +128,8 @@ func (m *editorModel) insertText(text []rune) {
 func (m *editorModel) deleteSelection() {
 	startLine, startCol := m.selectLine, m.selectCol
 	endLine, endCol := m.cursorLine, m.cursorCol
-	if startLine > endLine || (startLine == endLine && startCol > endCol) {
-		startLine, endLine = endLine, startLine
-		startCol, endCol = endCol, startCol
+	if startLine > endLine || startLine == endLine && startCol > endCol {
+		startLine, startCol, endLine, endCol = endLine, endCol, startLine, startCol
 	}
 	if startLine == endLine {
 		line := []rune(m.content[startLine])
@@ -109,4 +144,112 @@ func (m *editorModel) deleteSelection() {
 	m.cursorCol = startCol
 	m.selecting = false
 	m.modified = true
+}
+
+func (m editorModel) selectedContent() string {
+	var b strings.Builder
+	for i, line := range m.content {
+		for j, r := range []rune(line) {
+			if m.isSelected(i, j) {
+				b.WriteString("\x1b[7m")
+			}
+			b.WriteRune(r)
+			if m.isSelected(i, j) {
+				b.WriteString("\x1b[0m")
+			}
+		}
+		if i < len(m.content)-1 {
+			b.WriteByte('\n')
+		}
+	}
+	return b.String()
+}
+
+func (m editorModel) isSelected(line, col int) bool {
+	if !m.selecting {
+		return false
+	}
+	sl, sc, el, ec := m.selectLine, m.selectCol, m.cursorLine, m.cursorCol
+	if sl > el || sl == el && sc > ec {
+		sl, el, sc, ec = el, sl, ec, sc
+	}
+	if line < sl || line > el {
+		return false
+	}
+	if sl == el {
+		return line == sl && col >= sc && col < ec
+	}
+	if line == sl {
+		return col >= sc
+	}
+	if line == el {
+		return col < ec
+	}
+	return true
+}
+
+func (m *editorModel) selectUp() {
+	if !m.selecting {
+		m.selectLine = m.cursorLine
+		m.selectCol = m.cursorCol
+		m.selecting = true
+	}
+	if m.cursorLine > 0 {
+		m.cursorLine--
+		if m.cursorCol > len([]rune(m.content[m.cursorLine])) {
+			m.cursorCol = len([]rune(m.content[m.cursorLine]))
+		}
+	}
+	m.updateSelection()
+}
+
+func (m *editorModel) selectDown() {
+	if !m.selecting {
+		m.selectLine = m.cursorLine
+		m.selectCol = m.cursorCol
+		m.selecting = true
+	}
+	if m.cursorLine < len(m.content)-1 {
+		m.cursorLine++
+		if m.cursorCol > len([]rune(m.content[m.cursorLine])) {
+			m.cursorCol = len([]rune(m.content[m.cursorLine]))
+		}
+	}
+	m.updateSelection()
+}
+
+func (m *editorModel) selectLeft() {
+	if !m.selecting {
+		m.selectLine = m.cursorLine
+		m.selectCol = m.cursorCol
+		m.selecting = true
+	}
+	if m.cursorCol > 0 {
+		m.cursorCol--
+	} else if m.cursorLine > 0 {
+		m.cursorLine--
+		m.cursorCol = len([]rune(m.content[m.cursorLine]))
+	}
+	m.updateSelection()
+}
+
+func (m *editorModel) selectRight() {
+	if !m.selecting {
+		m.selectLine = m.cursorLine
+		m.selectCol = m.cursorCol
+		m.selecting = true
+	}
+	if m.cursorCol < len([]rune(m.content[m.cursorLine])) {
+		m.cursorCol++
+	} else if m.cursorLine < len(m.content)-1 {
+		m.cursorLine++
+		m.cursorCol = 0
+	}
+	m.updateSelection()
+}
+
+func (m *editorModel) updateSelection() {
+	if m.cursorLine == m.selectLine && m.cursorCol == m.selectCol {
+		m.selecting = false
+	}
 }
