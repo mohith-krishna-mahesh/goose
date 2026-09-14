@@ -6,6 +6,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"unicode"
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/huh/v2"
@@ -65,6 +66,70 @@ func (m *editorModel) moveRight() {
 	if m.cursorCol < len([]rune(m.content[m.cursorLine])) {
 		m.cursorCol++
 	} else if m.cursorLine < len(m.content)-1 {
+		m.cursorLine++
+		m.cursorCol = 0
+	}
+}
+
+// Word and document movement
+
+// moves the cursor to the beginning of the file
+func (m *editorModel) moveTop() {
+	if m.selecting {
+		m.selecting = false
+		return
+	}
+	m.cursorLine = 0
+	m.cursorCol = 0
+}
+
+// moves the cursor to the end of the file
+func (m *editorModel) moveBottom() {
+	if m.selecting {
+		m.selecting = false
+		return
+	}
+	m.cursorLine = len(m.content) - 1
+	m.cursorCol = len([]rune(m.content[m.cursorLine]))
+}
+
+// moves the cursor to the beginning of the previous word
+func (m *editorModel) moveWordLeft() {
+	if m.selecting {
+		m.selecting = false
+		return
+	}
+	line := []rune(m.content[m.cursorLine])
+	if m.cursorCol == 0 {
+		if m.cursorLine > 0 {
+			m.cursorLine--
+			m.cursorCol = len([]rune(m.content[m.cursorLine]))
+		}
+		return
+	}
+	m.cursorCol--
+	for m.cursorCol > 0 && unicode.IsSpace(line[m.cursorCol]) {
+		m.cursorCol--
+	}
+	for m.cursorCol > 0 && !unicode.IsSpace(line[m.cursorCol-1]) {
+		m.cursorCol--
+	}
+}
+
+// moves the cursor to the beginning of the next word
+func (m *editorModel) moveWordRight() {
+	if m.selecting {
+		m.selecting = false
+		return
+	}
+	line := []rune(m.content[m.cursorLine])
+	for m.cursorCol < len(line) && !unicode.IsSpace(line[m.cursorCol]) {
+		m.cursorCol++
+	}
+	for m.cursorCol < len(line) && unicode.IsSpace(line[m.cursorCol]) {
+		m.cursorCol++
+	}
+	if m.cursorCol == len(line) && m.cursorLine < len(m.content)-1 {
 		m.cursorLine++
 		m.cursorCol = 0
 	}
@@ -159,15 +224,41 @@ func (m editorModel) isSelected(line, col int) bool {
 	return true
 }
 
-// returns the full buffer as one string with selection
+// Rendering
+
+// returns the visual column of the cursor, accounting for tab width
+func (m editorModel) visualColumn() int {
+	column := 0
+	line := []rune(m.content[m.cursorLine])
+
+	for i := 0; i < m.cursorCol; i++ {
+		if line[i] == '\t' {
+			column += tabWidth - (column % tabWidth)
+		} else {
+			column++
+		}
+	}
+
+	return column
+}
+
+// returns the full buffer as a string with selection
 func (m editorModel) renderContent() string {
 	var b strings.Builder
 	for i, line := range m.content {
+		column := 0
 		for j, r := range []rune(line) {
 			if m.isSelected(i, j) {
 				b.WriteString("\x1b[7m")
 			}
-			b.WriteRune(r)
+			if r == '\t' {
+				spaces := tabWidth - (column % tabWidth)
+				b.WriteString(strings.Repeat(" ", spaces))
+				column += spaces
+			} else {
+				b.WriteRune(r)
+				column++
+			}
 			if m.isSelected(i, j) {
 				b.WriteString("\x1b[0m")
 			}
@@ -274,6 +365,11 @@ func (m *editorModel) deleteSelection() {
 	m.cursorCol = startCol
 	m.selecting = false
 	m.modified = true
+}
+
+// inserts a tab character at the cursor
+func (m *editorModel) tab() {
+	m.insertText([]rune("\t"))
 }
 
 // Clipboard

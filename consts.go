@@ -3,6 +3,7 @@ package main
 const maxRecents = 500
 const dirPermissions  = 0755
 const filePermissions = 0644
+const tabWidth = 4
 
 
 const helpMessage = `Usage: goose [command] [arguments]

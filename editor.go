@@ -115,19 +115,21 @@ func (m editorModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case "shift+right":
 			m.selectDirection(m.moveRight)
 		case "ctrl+up":
-			// Move by word later
+			m.moveTop()
 		case "ctrl+down":
-			// Move by word later
+			m.moveBottom()
 		case "ctrl+left":
-			// Move by word later
+			m.moveWordLeft()
 		case "ctrl+right":
-			// Move by word later
+			m.moveWordRight()
 		case "ctrl+a":
 			m.selectAll()
 		case "enter":
 			m.enter()
 		case "backspace":
 			m.backspace()
+		case "tab":
+			m.tab()
 		case "ctrl+c":
 			m.copy()
 		case "ctrl+x":
@@ -165,7 +167,7 @@ func (m editorModel) View() tea.View {
 	}
 	v := tea.NewView(m.renderContent())
 	v.AltScreen = true
-	cursor := tea.NewCursor(m.cursorCol, m.cursorLine)
+	cursor := tea.NewCursor(m.visualColumn(), m.cursorLine)
 	cursor.Shape = tea.CursorBar
 	v.Cursor = cursor
 	return v
