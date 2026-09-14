@@ -1,36 +1,45 @@
 package main
 
 import (
+	"os"
 	"slices"
 	"strings"
 
+	"charm.land/bubbles/v2/filepicker"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/huh/v2"
 )
 
 // represents the complete state of the text editor
 type editorModel struct {
-	content           []string
-	file              string
-	cursorLine        int
-	cursorCol         int
-	modified          bool
-	history           []editorState
-	historyIndex      int
+	content []string
+	file string
+	cursorLine int
+	cursorCol int
+	modified bool
+	history []editorState
+	historyIndex int
 	savedHistoryIndex int
-	selectLine        int
-	selectCol         int
-	selecting         bool
-	prompt            *huh.Form
-	quitAfterSave     bool
-	promptSaveAs      bool
+	selectLine int
+	selectCol int
+	selecting bool
+	prompt *huh.Form
+	quitAfterSave bool
+	promptSaveAs bool
+	picker filepicker.Model
+	pickerActive bool
+	width  int
+	height int
+	scrollLine int
+	scrollCol  int
+	openAfterSave bool
 }
 
 // represents a single snapshot in the undo/redo history
 type editorState struct {
-	content    []string
+	content []string
 	cursorLine int
-	cursorCol  int
+	cursorCol int
 }
 
 // returns the initial command for the editor
@@ -43,27 +52,29 @@ func (m editorModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if m.prompt != nil {
 		form, cmd := m.prompt.Update(msg)
 		m.prompt = form.(*huh.Form)
-
 		if m.prompt.State == huh.StateAborted {
 			m.prompt = nil
 			m.promptSaveAs = false
 			m.quitAfterSave = false
+			m.openAfterSave = false
 			return m, nil
 		}
-
 		if m.prompt.State == huh.StateCompleted {
 			if m.promptSaveAs {
 				filename := m.prompt.GetString("filename")
 				m.prompt = nil
 				m.promptSaveAs = false
 				m.file = filename
-
 				if err := m.save(); err != nil {
 					reportError("Could not save file:", err)
 					m.file = ""
 					return m, nil
 				}
-
+				if m.openAfterSave {
+					m.openAfterSave = false
+					m.pickerActive = true
+					return m, m.picker.Init()
+				}
 				if m.quitAfterSave {
 					m.quitAfterSave = false
 					return m, tea.Quit
@@ -71,31 +82,80 @@ func (m editorModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			} else {
 				save := m.prompt.GetBool("save")
 				m.prompt = nil
-
 				if save {
 					if m.file == "" {
+						m.openAfterSave = true
 						return m, m.saveAs()
 					}
-
 					if err := m.save(); err != nil {
 						reportError("Could not save file:", err)
+						m.openAfterSave = false
 						return m, nil
 					}
-
+					if m.openAfterSave {
+						m.openAfterSave = false
+						m.pickerActive = true
+						return m, m.picker.Init()
+					}
 					if m.quitAfterSave {
 						m.quitAfterSave = false
 						return m, tea.Quit
 					}
-				} else if m.quitAfterSave {
-					m.quitAfterSave = false
-					return m, tea.Quit
+				} else {
+					if m.openAfterSave {
+						m.openAfterSave = false
+						m.pickerActive = true
+						return m, m.picker.Init()
+					}
+					if m.quitAfterSave {
+						m.quitAfterSave = false
+						return m, tea.Quit
+					}
 				}
 			}
 		}
-
+		return m, cmd
+	}
+	if m.pickerActive {
+		if key, ok := msg.(tea.KeyPressMsg); ok && key.String() == "esc" {
+			m.pickerActive = false
+			return m, nil
+		}
+		var cmd tea.Cmd
+		m.picker, cmd = m.picker.Update(msg)
+		if didSelect, file := m.picker.DidSelectFile(msg); didSelect {
+			data, err := os.ReadFile(file)
+			if err != nil {
+				reportError(couldNotOpenFileMessage, err)
+				return m, nil
+			}
+			m.content = strings.Split(string(data), "\n")
+			m.file = file
+			m.cursorLine = 0
+			m.cursorCol = 0
+			m.scrollLine = 0
+			m.scrollCol = 0
+			m.selecting = false
+			m.modified = false
+			m.history = []editorState{{
+				content:    slices.Clone(m.content),
+				cursorLine: 0,
+				cursorCol:  0,
+			}}
+			m.historyIndex = 0
+			m.savedHistoryIndex = 0
+			m.pickerActive = false
+			updateRecents(file)
+			return m, nil
+		}
 		return m, cmd
 	}
 	switch msg := msg.(type) {
+	case tea.WindowSizeMsg:
+		m.width = msg.Width
+		m.height = msg.Height
+		m.picker.SetHeight(m.height - 6)
+		m.updateScroll()
 	case tea.KeyPressMsg:
 		switch msg.String() {
 		case "up":
@@ -148,13 +208,28 @@ func (m editorModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				reportError("Could not save file:", err)
 			}
 		case "ctrl+o":
-			// Open later
+			if !m.modified {
+				m.pickerActive = true
+				return m, m.picker.Init()
+			}
+			m.openAfterSave = true
+			m.prompt = huh.NewForm(
+				huh.NewGroup(
+					huh.NewConfirm().
+						Key("save").
+						Title("Save changes before opening?").
+						Affirmative("Save").
+						Negative("Don't Save"),
+				),
+			)
+			return m, m.prompt.Init()
 		case "ctrl+q":
 			return m, m.quit()
 		default:
 			m.insertText([]rune(msg.Key().Text))
 		}
 	}
+	m.updateScroll()
 	return m, nil
 }
 
@@ -165,9 +240,17 @@ func (m editorModel) View() tea.View {
 		v.AltScreen = true
 		return v
 	}
+	if m.pickerActive {
+		v := tea.NewView(m.renderFilePicker())
+		v.AltScreen = true
+		return v
+	}
 	v := tea.NewView(m.renderContent())
 	v.AltScreen = true
-	cursor := tea.NewCursor(m.visualColumn(), m.cursorLine)
+	cursor := tea.NewCursor(
+		m.visualColumn()-m.scrollCol,
+		m.cursorLine-m.scrollLine,
+	)
 	cursor.Shape = tea.CursorBar
 	v.Cursor = cursor
 	return v
@@ -176,6 +259,11 @@ func (m editorModel) View() tea.View {
 // builds the initial editor model and runs the bubbletea program
 func startEditor(file string, content string) {
 	lines := strings.Split(content, "\n")
+	picker := filepicker.New()
+	picker.DirAllowed = true
+	picker.FileAllowed = true
+	picker.ShowSize = false
+	picker.ShowPermissions = false
 	editor := tea.NewProgram(editorModel{
 		content: lines,
 		file:    file,
@@ -186,6 +274,7 @@ func startEditor(file string, content string) {
 		}},
 		historyIndex:      0,
 		savedHistoryIndex: 0,
+		picker:            picker,
 	})
 	_, err := editor.Run()
 	if err != nil {

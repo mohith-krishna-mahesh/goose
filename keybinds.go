@@ -10,12 +10,58 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/huh/v2"
+	"charm.land/lipgloss/v2"
+	"github.com/rivo/uniseg"
 	"golang.design/x/clipboard"
 )
 
 // Movement
 
-// moves the cursor up one line, clamped to line length
+// returns the rune indexes of all grapheme boundaries in a line
+func graphemeBoundaries(line string) []int {
+	boundaries := []int{0}
+	runes := 0
+	graphemes := uniseg.NewGraphemes(line)
+	for graphemes.Next() {
+		runes += len(graphemes.Runes())
+		boundaries = append(boundaries, runes)
+	}
+	return boundaries
+}
+
+// returns the previous grapheme boundary at or before the given rune index
+func previousGraphemeBoundary(line string, cursorCol int) int {
+	boundaries := graphemeBoundaries(line)
+	for _, boundary := range slices.Backward(boundaries) {
+		if boundary <= cursorCol {
+			return boundary
+		}
+	}
+	return 0
+}
+
+// returns the next grapheme boundary after the given rune index
+func nextGraphemeBoundary(line string, cursorCol int) int {
+	boundaries := graphemeBoundaries(line)
+	for _, boundary := range boundaries {
+		if boundary > cursorCol {
+			return boundary
+		}
+	}
+	return len([]rune(line))
+}
+
+// reports whether a grapheme contains only whitespace
+func isWhitespaceGrapheme(cluster string) bool {
+	for _, r := range cluster {
+		if !unicode.IsSpace(r) {
+			return false
+		}
+	}
+	return true
+}
+
+// moves the cursor up one grapheme-aligned line, clamped to line length
 func (m *editorModel) moveUp() {
 	if m.selecting {
 		m.selecting = false
@@ -26,10 +72,14 @@ func (m *editorModel) moveUp() {
 		if m.cursorCol > len([]rune(m.content[m.cursorLine])) {
 			m.cursorCol = len([]rune(m.content[m.cursorLine]))
 		}
+		m.cursorCol = previousGraphemeBoundary(
+			m.content[m.cursorLine],
+			m.cursorCol,
+		)
 	}
 }
 
-// moves the cursor down one line, clamped to line length
+// moves the cursor down one grapheme-aligned line, clamped to line length
 func (m *editorModel) moveDown() {
 	if m.selecting {
 		m.selecting = false
@@ -40,31 +90,41 @@ func (m *editorModel) moveDown() {
 		if m.cursorCol > len([]rune(m.content[m.cursorLine])) {
 			m.cursorCol = len([]rune(m.content[m.cursorLine]))
 		}
+		m.cursorCol = previousGraphemeBoundary(
+			m.content[m.cursorLine],
+			m.cursorCol,
+		)
 	}
 }
 
-// moves the cursor left one column, wrapping to the previous line
+// moves the cursor left by one grapheme, wrapping to the previous line
 func (m *editorModel) moveLeft() {
 	if m.selecting {
 		m.collapseSelection(false)
 		return
 	}
 	if m.cursorCol > 0 {
-		m.cursorCol--
+		m.cursorCol = previousGraphemeBoundary(
+			m.content[m.cursorLine],
+			m.cursorCol-1,
+		)
 	} else if m.cursorLine > 0 {
 		m.cursorLine--
 		m.cursorCol = len([]rune(m.content[m.cursorLine]))
 	}
 }
 
-// moves the cursor right one column, wrapping to the next line
+// moves the cursor right by one grapheme, wrapping to the next line
 func (m *editorModel) moveRight() {
 	if m.selecting {
 		m.collapseSelection(true)
 		return
 	}
 	if m.cursorCol < len([]rune(m.content[m.cursorLine])) {
-		m.cursorCol++
+		m.cursorCol = nextGraphemeBoundary(
+			m.content[m.cursorLine],
+			m.cursorCol,
+		)
 	} else if m.cursorLine < len(m.content)-1 {
 		m.cursorLine++
 		m.cursorCol = 0
@@ -99,7 +159,7 @@ func (m *editorModel) moveWordLeft() {
 		m.selecting = false
 		return
 	}
-	line := []rune(m.content[m.cursorLine])
+	line := m.content[m.cursorLine]
 	if m.cursorCol == 0 {
 		if m.cursorLine > 0 {
 			m.cursorLine--
@@ -107,12 +167,40 @@ func (m *editorModel) moveWordLeft() {
 		}
 		return
 	}
-	m.cursorCol--
-	for m.cursorCol > 0 && unicode.IsSpace(line[m.cursorCol]) {
-		m.cursorCol--
+	type wordSegment struct {
+		start int
+		end   int
+		word  bool
 	}
-	for m.cursorCol > 0 && !unicode.IsSpace(line[m.cursorCol-1]) {
-		m.cursorCol--
+	segments := make([]wordSegment, 0)
+	rest := line
+	state := -1
+	position := 0
+	for len(rest) > 0 {
+		segment, next, newState := uniseg.FirstWordInString(rest, state)
+		segmentRunes := []rune(segment)
+		end := position + len(segmentRunes)
+		isWord := false
+		for _, r := range segmentRunes {
+			if unicode.IsLetter(r) || unicode.IsNumber(r) || r == '_' {
+				isWord = true
+				break
+			}
+		}
+		segments = append(segments, wordSegment{start: position, end: end, word: isWord})
+		position = end
+		rest = next
+		state = newState
+	}
+	for _, segment := range slices.Backward(segments) {
+		if m.cursorCol > segment.start && m.cursorCol <= segment.end && segment.word {
+			m.cursorCol = segment.start
+			return
+		}
+		if segment.end <= m.cursorCol && segment.word {
+			m.cursorCol = segment.start
+			return
+		}
 	}
 }
 
@@ -122,14 +210,59 @@ func (m *editorModel) moveWordRight() {
 		m.selecting = false
 		return
 	}
-	line := []rune(m.content[m.cursorLine])
-	for m.cursorCol < len(line) && !unicode.IsSpace(line[m.cursorCol]) {
-		m.cursorCol++
+	line := m.content[m.cursorLine]
+	runes := []rune(line)
+	if m.cursorCol >= len(runes) {
+		if m.cursorLine < len(m.content)-1 {
+			m.cursorLine++
+			m.cursorCol = 0
+		}
+		return
 	}
-	for m.cursorCol < len(line) && unicode.IsSpace(line[m.cursorCol]) {
-		m.cursorCol++
+	type wordSegment struct {
+		start int
+		end   int
+		word  bool
 	}
-	if m.cursorCol == len(line) && m.cursorLine < len(m.content)-1 {
+	segments := make([]wordSegment, 0)
+	rest := line
+	state := -1
+	position := 0
+	for len(rest) > 0 {
+		segment, next, newState := uniseg.FirstWordInString(rest, state)
+		segmentRunes := []rune(segment)
+		end := position + len(segmentRunes)
+		isWord := false
+		for _, r := range segmentRunes {
+			if unicode.IsLetter(r) || unicode.IsNumber(r) || r == '_' {
+				isWord = true
+				break
+			}
+		}
+		segments = append(segments, wordSegment{start: position, end: end, word: isWord})
+		position = end
+		rest = next
+		state = newState
+	}
+	for _, segment := range segments {
+		if segment.word && segment.start > m.cursorCol {
+			m.cursorCol = segment.start
+			return
+		}
+		if segment.word && m.cursorCol >= segment.start && m.cursorCol < segment.end {
+			m.cursorCol = segment.end
+			for _, next := range segments {
+				if next.start >= m.cursorCol && next.word {
+					m.cursorCol = next.start
+					return
+				}
+			}
+			m.cursorCol = segment.end
+			return
+		}
+	}
+	m.cursorCol = len(runes)
+	if m.cursorLine < len(m.content)-1 {
 		m.cursorLine++
 		m.cursorCol = 0
 	}
@@ -226,48 +359,118 @@ func (m editorModel) isSelected(line, col int) bool {
 
 // Rendering
 
-// returns the visual column of the cursor, accounting for tab width
+// returns the visual column of the cursor, accounting for tabs and Unicode
 func (m editorModel) visualColumn() int {
+	line := m.content[m.cursorLine]
+	prefix := string([]rune(line)[:m.cursorCol])
 	column := 0
-	line := []rune(m.content[m.cursorLine])
+	graphemes := uniseg.NewGraphemes(prefix)
+	for graphemes.Next() {
+		cluster := graphemes.Str()
 
-	for i := 0; i < m.cursorCol; i++ {
-		if line[i] == '\t' {
+		if cluster == "\t" {
 			column += tabWidth - (column % tabWidth)
 		} else {
-			column++
+			column += graphemes.Width()
 		}
 	}
-
 	return column
 }
 
-// returns the full buffer as a string with selection
+// returns the visible portion of the buffer with selection
 func (m editorModel) renderContent() string {
 	var b strings.Builder
-	for i, line := range m.content {
+	startLine := m.scrollLine
+	endLine := min(startLine+m.height, len(m.content))
+	for i := startLine; i < endLine; i++ {
+		line := m.content[i]
+		graphemes := uniseg.NewGraphemes(line)
+		runeCol := 0
 		column := 0
-		for j, r := range []rune(line) {
-			if m.isSelected(i, j) {
-				b.WriteString("\x1b[7m")
+		for graphemes.Next() {
+			cluster := graphemes.Str()
+			runes := graphemes.Runes()
+			width := graphemes.Width()
+			if cluster == "\t" {
+				width = tabWidth - (column % tabWidth)
 			}
-			if r == '\t' {
-				spaces := tabWidth - (column % tabWidth)
-				b.WriteString(strings.Repeat(" ", spaces))
-				column += spaces
-			} else {
-				b.WriteRune(r)
-				column++
+			startColumn := column
+			endColumn := column + width
+			visibleStart := max(startColumn, m.scrollCol)
+			visibleEnd := min(endColumn, m.scrollCol+m.width)
+			if visibleStart < visibleEnd {
+				selected := false
+				for j := range runes {
+					if m.isSelected(i, runeCol+j) {
+						selected = true
+						break
+					}
+				}
+				if selected {
+					b.WriteString("\x1b[7m")
+				}
+				visibleWidth := visibleEnd - visibleStart
+				if startColumn >= m.scrollCol &&
+					endColumn <= m.scrollCol+m.width {
+					if cluster == "\t" {
+						b.WriteString(strings.Repeat(" ", width))
+					} else {
+						b.WriteString(cluster)
+					}
+				} else {
+					b.WriteString(strings.Repeat(" ", visibleWidth))
+				}
+				if selected {
+					b.WriteString("\x1b[0m")
+				}
 			}
-			if m.isSelected(i, j) {
-				b.WriteString("\x1b[0m")
-			}
+			column += width
+			runeCol += len(runes)
 		}
-		if i < len(m.content)-1 {
+		if i < endLine-1 {
 			b.WriteByte('\n')
 		}
 	}
 	return b.String()
+}
+
+// renders the file picker as a centered overlay
+func (m editorModel) renderFilePicker() string {
+	const width = 60
+	const height = 20
+	style := lipgloss.NewStyle().
+		Width(width).
+		Height(height).
+		Border(lipgloss.NormalBorder()).
+		Padding(1, 2)
+	box := style.Render(m.picker.View())
+	return lipgloss.Place(
+		m.width,
+		m.height,
+		lipgloss.Center,
+		lipgloss.Center,
+		box,
+	)
+}
+
+// keeps the cursor within the visible terminal area
+func (m *editorModel) updateScroll() {
+	if m.width <= 0 || m.height <= 0 {
+		return
+	}
+	if m.cursorLine < m.scrollLine {
+		m.scrollLine = m.cursorLine
+	}
+	if m.cursorLine >= m.scrollLine+m.height {
+		m.scrollLine = m.cursorLine - m.height + 1
+	}
+	cursorCol := m.visualColumn()
+	if cursorCol < m.scrollCol {
+		m.scrollCol = cursorCol
+	}
+	if cursorCol >= m.scrollCol+m.width {
+		m.scrollCol = cursorCol - m.width + 1
+	}
 }
 
 // Editing
@@ -289,7 +492,7 @@ func (m *editorModel) enter() {
 	m.recordState()
 }
 
-// deletes the character or selection before the cursor
+// deletes the previous grapheme or selection
 func (m *editorModel) backspace() {
 	if m.selecting {
 		m.clearRedoHistory()
@@ -299,11 +502,13 @@ func (m *editorModel) backspace() {
 	}
 	if m.cursorCol > 0 {
 		m.clearRedoHistory()
-		currentLine := []rune(m.content[m.cursorLine])
+		line := m.content[m.cursorLine]
+		currentLine := []rune(line)
+		start := previousGraphemeBoundary(line, m.cursorCol-1)
 		m.content[m.cursorLine] = string(
-			slices.Delete(currentLine, m.cursorCol-1, m.cursorCol),
+			slices.Delete(currentLine, start, m.cursorCol),
 		)
-		m.cursorCol--
+		m.cursorCol = start
 		m.modified = true
 		m.recordState()
 	} else if m.cursorLine > 0 {
@@ -354,7 +559,9 @@ func (m *editorModel) deleteSelection() {
 	}
 	if startLine == endLine {
 		line := []rune(m.content[startLine])
-		m.content[startLine] = string(slices.Delete(line, startCol, endCol))
+		m.content[startLine] = string(
+			slices.Delete(line, startCol, endCol),
+		)
 	} else {
 		start := []rune(m.content[startLine])
 		end := []rune(m.content[endLine])
@@ -456,7 +663,7 @@ func (m *editorModel) redo() {
 
 // Save / Quit
 
-// writes the buffer to disk, prompting for a filename if unset
+// writes the buffer to the current file
 func (m *editorModel) save() error {
 	if err := os.WriteFile(
 		m.file,
