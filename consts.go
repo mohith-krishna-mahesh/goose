@@ -4,6 +4,9 @@ const maxRecents = 500
 const dirPermissions  = 0755
 const filePermissions = 0644
 const tabWidth = 4
+const filePickerWidth = 60
+const filePickerHeight = 24
+const filePickerListHeight = 17
 
 
 const helpMessage = `Usage: goose [command] [arguments]

@@ -8,6 +8,7 @@ import (
 	"charm.land/bubbles/v2/filepicker"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/huh/v2"
+	"charm.land/lipgloss/v2"
 )
 
 // represents the complete state of the text editor
@@ -68,6 +69,7 @@ func (m editorModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				if err := m.save(); err != nil {
 					reportError("Could not save file:", err)
 					m.file = ""
+					m.openAfterSave = false
 					return m, nil
 				}
 				if m.openAfterSave {
@@ -154,7 +156,7 @@ func (m editorModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.WindowSizeMsg:
 		m.width = msg.Width
 		m.height = msg.Height
-		m.picker.SetHeight(m.height - 6)
+		m.picker.SetHeight(filePickerListHeight)
 		m.updateScroll()
 	case tea.KeyPressMsg:
 		switch msg.String() {
@@ -236,7 +238,7 @@ func (m editorModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 // renders the current editor state as a terminal view
 func (m editorModel) View() tea.View {
 	if m.prompt != nil {
-		v := tea.NewView(m.prompt.View())
+		v := tea.NewView(m.renderPrompt())
 		v.AltScreen = true
 		return v
 	}
@@ -245,11 +247,11 @@ func (m editorModel) View() tea.View {
 		v.AltScreen = true
 		return v
 	}
-	v := tea.NewView(m.renderContent())
+	v := tea.NewView(m.renderEditor())
 	v.AltScreen = true
 	cursor := tea.NewCursor(
 		m.visualColumn()-m.scrollCol,
-		m.cursorLine-m.scrollLine,
+		m.cursorLine-m.scrollLine+2,
 	)
 	cursor.Shape = tea.CursorBar
 	v.Cursor = cursor
@@ -264,6 +266,16 @@ func startEditor(file string, content string) {
 	picker.FileAllowed = true
 	picker.ShowSize = false
 	picker.ShowPermissions = false
+	picker.Styles = filepicker.Styles{
+		DisabledCursor:  lipgloss.NewStyle().Faint(true),
+		DisabledFile:    lipgloss.NewStyle().Faint(true),
+		Cursor:          lipgloss.NewStyle().Bold(true),
+		Directory:       lipgloss.NewStyle().Bold(true),
+		File:            lipgloss.NewStyle(),
+		Permission:      lipgloss.NewStyle().Faint(true),
+		Selected:        lipgloss.NewStyle().Bold(true),
+		Symlink:         lipgloss.NewStyle().Faint(true),
+	}
 	editor := tea.NewProgram(editorModel{
 		content: lines,
 		file:    file,

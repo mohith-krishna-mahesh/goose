@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"unicode"
@@ -16,50 +17,6 @@ import (
 )
 
 // Movement
-
-// returns the rune indexes of all grapheme boundaries in a line
-func graphemeBoundaries(line string) []int {
-	boundaries := []int{0}
-	runes := 0
-	graphemes := uniseg.NewGraphemes(line)
-	for graphemes.Next() {
-		runes += len(graphemes.Runes())
-		boundaries = append(boundaries, runes)
-	}
-	return boundaries
-}
-
-// returns the previous grapheme boundary at or before the given rune index
-func previousGraphemeBoundary(line string, cursorCol int) int {
-	boundaries := graphemeBoundaries(line)
-	for _, boundary := range slices.Backward(boundaries) {
-		if boundary <= cursorCol {
-			return boundary
-		}
-	}
-	return 0
-}
-
-// returns the next grapheme boundary after the given rune index
-func nextGraphemeBoundary(line string, cursorCol int) int {
-	boundaries := graphemeBoundaries(line)
-	for _, boundary := range boundaries {
-		if boundary > cursorCol {
-			return boundary
-		}
-	}
-	return len([]rune(line))
-}
-
-// reports whether a grapheme contains only whitespace
-func isWhitespaceGrapheme(cluster string) bool {
-	for _, r := range cluster {
-		if !unicode.IsSpace(r) {
-			return false
-		}
-	}
-	return true
-}
 
 // moves the cursor up one grapheme-aligned line, clamped to line length
 func (m *editorModel) moveUp() {
@@ -359,6 +316,50 @@ func (m editorModel) isSelected(line, col int) bool {
 
 // Rendering
 
+// returns the rune indexes of all grapheme boundaries in a line
+func graphemeBoundaries(line string) []int {
+	boundaries := []int{0}
+	runes := 0
+	graphemes := uniseg.NewGraphemes(line)
+	for graphemes.Next() {
+		runes += len(graphemes.Runes())
+		boundaries = append(boundaries, runes)
+	}
+	return boundaries
+}
+
+// returns the previous grapheme boundary at or before the given rune index
+func previousGraphemeBoundary(line string, cursorCol int) int {
+	boundaries := graphemeBoundaries(line)
+	for _, boundary := range slices.Backward(boundaries) {
+		if boundary <= cursorCol {
+			return boundary
+		}
+	}
+	return 0
+}
+
+// returns the next grapheme boundary after the given rune index
+func nextGraphemeBoundary(line string, cursorCol int) int {
+	boundaries := graphemeBoundaries(line)
+	for _, boundary := range boundaries {
+		if boundary > cursorCol {
+			return boundary
+		}
+	}
+	return len([]rune(line))
+}
+
+// reports whether a grapheme contains only whitespace
+func isWhitespaceGrapheme(cluster string) bool {
+	for _, r := range cluster {
+		if !unicode.IsSpace(r) {
+			return false
+		}
+	}
+	return true
+}
+
 // returns the visual column of the cursor, accounting for tabs and Unicode
 func (m editorModel) visualColumn() int {
 	line := m.content[m.cursorLine]
@@ -380,11 +381,12 @@ func (m editorModel) visualColumn() int {
 // returns the visible portion of the buffer with selection
 func (m editorModel) renderContent() string {
 	var b strings.Builder
+	contentHeight := max(m.height-4, 0)
 	startLine := m.scrollLine
-	endLine := min(startLine+m.height, len(m.content))
+	endLine := min(startLine+contentHeight, len(m.content))
 	for i := startLine; i < endLine; i++ {
-		line := m.content[i]
-		graphemes := uniseg.NewGraphemes(line)
+		line := []rune(m.content[i])
+		graphemes := uniseg.NewGraphemes(string(line))
 		runeCol := 0
 		column := 0
 		for graphemes.Next() {
@@ -396,9 +398,7 @@ func (m editorModel) renderContent() string {
 			}
 			startColumn := column
 			endColumn := column + width
-			visibleStart := max(startColumn, m.scrollCol)
-			visibleEnd := min(endColumn, m.scrollCol+m.width)
-			if visibleStart < visibleEnd {
+			if endColumn > m.scrollCol && startColumn < m.scrollCol+m.width {
 				selected := false
 				for j := range runes {
 					if m.isSelected(i, runeCol+j) {
@@ -409,16 +409,10 @@ func (m editorModel) renderContent() string {
 				if selected {
 					b.WriteString("\x1b[7m")
 				}
-				visibleWidth := visibleEnd - visibleStart
-				if startColumn >= m.scrollCol &&
-					endColumn <= m.scrollCol+m.width {
-					if cluster == "\t" {
-						b.WriteString(strings.Repeat(" ", width))
-					} else {
-						b.WriteString(cluster)
-					}
+				if cluster == "\t" {
+					b.WriteString(strings.Repeat(" ", width))
 				} else {
-					b.WriteString(strings.Repeat(" ", visibleWidth))
+					b.WriteString(cluster)
 				}
 				if selected {
 					b.WriteString("\x1b[0m")
@@ -434,16 +428,132 @@ func (m editorModel) renderContent() string {
 	return b.String()
 }
 
-// renders the file picker as a centered overlay
+// renders the editor header with the current file path and Goose label
+func (m editorModel) renderHeader() string {
+	const padding = 1
+	width := max(m.width-2, 0)
+	path := "Scratch"
+	if m.file != "" {
+		if absolute, err := filepath.Abs(m.file); err == nil {
+			path = absolute
+		} else {
+			path = m.file
+		}
+	}
+	left := lipgloss.NewStyle().
+		Width(max(width-8, 0)).
+		PaddingLeft(padding).
+		Render(path)
+	right := lipgloss.NewStyle().
+		Width(8).
+		Align(lipgloss.Right).
+		Bold(true).
+		Render("GOOSE")
+	return lipgloss.JoinHorizontal(
+		lipgloss.Top,
+		left,
+		right,
+	)
+}
+
+// renders the editor footer with common commands and cursor position
+func (m editorModel) renderFooter() string {
+	const padding = 1
+	width := max(m.width-2, 0)
+	commands := "Ctrl+S Save   Ctrl+O Open   Ctrl+Z Undo   Ctrl+Q Quit"
+	position := fmt.Sprintf(
+		"Ln %d, Col %d",
+		m.cursorLine+1,
+		m.visualColumn()+1,
+	)
+	leftWidth := max(width-lipgloss.Width(position), 0)
+	left := lipgloss.NewStyle().
+		Width(leftWidth).
+		PaddingLeft(padding).
+		Render(commands)
+	right := lipgloss.NewStyle().
+		Width(lipgloss.Width(position)).
+		Align(lipgloss.Right).
+		Render(position)
+	return lipgloss.JoinHorizontal(
+		lipgloss.Top,
+		left,
+		right,
+	)
+}
+
+// renders the complete editor window
+func (m editorModel) renderEditor() string {
+	header := lipgloss.NewStyle().
+		Width(max(m.width-2, 0)).
+		BorderStyle(lipgloss.NormalBorder()).
+		BorderBottom(true).
+		Render(m.renderHeader())
+	content := lipgloss.NewStyle().
+		Width(max(m.width, 0)).
+		Height(max(m.height-4, 0)).
+		Render(m.renderContent())
+	footer := lipgloss.NewStyle().
+		Width(max(m.width-2, 0)).
+		BorderStyle(lipgloss.NormalBorder()).
+		BorderTop(true).
+		Render(m.renderFooter())
+	return lipgloss.JoinVertical(
+		lipgloss.Left,
+		header,
+		content,
+		footer,
+	)
+}
+
+/// renders the file picker as a centered styled overlay
 func (m editorModel) renderFilePicker() string {
-	const width = 60
-	const height = 20
+	const contentWidth = filePickerWidth - 4
+	header := lipgloss.NewStyle().
+		Width(contentWidth).
+		Bold(true).
+		PaddingLeft(1).
+		Render(m.picker.CurrentDirectory)
+	footer := lipgloss.NewStyle().
+		Width(contentWidth).
+		Align(lipgloss.Center).
+		Faint(true).
+		Render("↑ ↓ Navigate   Enter Open   Backspace Up   Esc Close")
+	list := lipgloss.NewStyle().
+		Width(contentWidth).
+		Height(filePickerListHeight).
+		Render(m.picker.View())
+	content := lipgloss.JoinVertical(
+		lipgloss.Left,
+		header,
+		"",
+		list,
+		"",
+		footer,
+	)
+	box := lipgloss.NewStyle().
+		Width(filePickerWidth).
+		Height(filePickerHeight).
+		Border(lipgloss.RoundedBorder()).
+		Padding(1, 1).
+		Render(content)
+	return lipgloss.Place(
+		m.width,
+		m.height,
+		lipgloss.Center,
+		lipgloss.Center,
+		box,
+	)
+}
+
+// renders the active Huh prompt as a centered overlay
+func (m editorModel) renderPrompt() string {
+	const width = 50
 	style := lipgloss.NewStyle().
 		Width(width).
-		Height(height).
-		Border(lipgloss.NormalBorder()).
+		Border(lipgloss.RoundedBorder()).
 		Padding(1, 2)
-	box := style.Render(m.picker.View())
+	box := style.Render(m.prompt.View())
 	return lipgloss.Place(
 		m.width,
 		m.height,
@@ -455,14 +565,15 @@ func (m editorModel) renderFilePicker() string {
 
 // keeps the cursor within the visible terminal area
 func (m *editorModel) updateScroll() {
-	if m.width <= 0 || m.height <= 0 {
+	contentHeight := m.height - 4
+	if m.width <= 0 || contentHeight <= 0 {
 		return
 	}
 	if m.cursorLine < m.scrollLine {
 		m.scrollLine = m.cursorLine
 	}
-	if m.cursorLine >= m.scrollLine+m.height {
-		m.scrollLine = m.cursorLine - m.height + 1
+	if m.cursorLine >= m.scrollLine+contentHeight {
+		m.scrollLine = m.cursorLine - contentHeight + 1
 	}
 	cursorCol := m.visualColumn()
 	if cursorCol < m.scrollCol {
