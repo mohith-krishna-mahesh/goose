@@ -8,6 +8,7 @@ import (
 	"charm.land/huh/v2"
 )
 
+// represents the complete state of the text editor
 type editorModel struct {
 	content           []string
 	file              string
@@ -22,54 +23,81 @@ type editorModel struct {
 	selecting         bool
 	prompt            *huh.Form
 	quitAfterSave     bool
-	promptSaveAs bool
+	promptSaveAs      bool
 }
 
+// represents a single snapshot in the undo/redo history
 type editorState struct {
 	content    []string
 	cursorLine int
 	cursorCol  int
 }
 
+// returns the initial command for the editor
 func (m editorModel) Init() tea.Cmd {
 	return nil
 }
 
+// handles one incoming event and returns the updated model
 func (m editorModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if m.prompt != nil {
 		form, cmd := m.prompt.Update(msg)
 		m.prompt = form.(*huh.Form)
+
+		if m.prompt.State == huh.StateAborted {
+			m.prompt = nil
+			m.promptSaveAs = false
+			m.quitAfterSave = false
+			return m, nil
+		}
+
 		if m.prompt.State == huh.StateCompleted {
 			if m.promptSaveAs {
 				filename := m.prompt.GetString("filename")
 				m.prompt = nil
 				m.promptSaveAs = false
 				m.file = filename
-				if m.save() == nil && m.quitAfterSave {
+
+				if err := m.save(); err != nil {
+					reportError("Could not save file:", err)
+					m.file = ""
+					return m, nil
+				}
+
+				if m.quitAfterSave {
 					m.quitAfterSave = false
 					return m, tea.Quit
 				}
 			} else {
 				save := m.prompt.GetBool("save")
 				m.prompt = nil
+
 				if save {
-					return m, m.save()
-				}
-				if m.quitAfterSave {
+					if m.file == "" {
+						return m, m.saveAs()
+					}
+
+					if err := m.save(); err != nil {
+						reportError("Could not save file:", err)
+						return m, nil
+					}
+
+					if m.quitAfterSave {
+						m.quitAfterSave = false
+						return m, tea.Quit
+					}
+				} else if m.quitAfterSave {
 					m.quitAfterSave = false
 					return m, tea.Quit
 				}
 			}
 		}
+
 		return m, cmd
 	}
 	switch msg := msg.(type) {
 	case tea.KeyPressMsg:
 		switch msg.String() {
-		case "ctrl+q":
-			return m, m.quit()
-		case "ctrl+s":
-			return m, m.save()
 		case "up":
 			m.moveUp()
 		case "down":
@@ -79,19 +107,27 @@ func (m editorModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case "right":
 			m.moveRight()
 		case "shift+up":
-			m.selectUp()
+			m.selectDirection(m.moveUp)
 		case "shift+down":
-			m.selectDown()
+			m.selectDirection(m.moveDown)
 		case "shift+left":
-			m.selectLeft()
+			m.selectDirection(m.moveLeft)
 		case "shift+right":
-			m.selectRight()
+			m.selectDirection(m.moveRight)
+		case "ctrl+up":
+			// Move by word later
+		case "ctrl+down":
+			// Move by word later
+		case "ctrl+left":
+			// Move by word later
+		case "ctrl+right":
+			// Move by word later
+		case "ctrl+a":
+			m.selectAll()
 		case "enter":
 			m.enter()
 		case "backspace":
 			m.backspace()
-		case "ctrl+a":
-			m.selectAll()
 		case "ctrl+c":
 			m.copy()
 		case "ctrl+x":
@@ -102,6 +138,17 @@ func (m editorModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.undo()
 		case "ctrl+y":
 			m.redo()
+		case "ctrl+s":
+			if m.file == "" {
+				return m, m.saveAs()
+			}
+			if err := m.save(); err != nil {
+				reportError("Could not save file:", err)
+			}
+		case "ctrl+o":
+			// Open later
+		case "ctrl+q":
+			return m, m.quit()
 		default:
 			m.insertText([]rune(msg.Key().Text))
 		}
@@ -109,13 +156,14 @@ func (m editorModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
+// renders the current editor state as a terminal view
 func (m editorModel) View() tea.View {
 	if m.prompt != nil {
 		v := tea.NewView(m.prompt.View())
 		v.AltScreen = true
 		return v
 	}
-	v := tea.NewView(m.selectedContent())
+	v := tea.NewView(m.renderContent())
 	v.AltScreen = true
 	cursor := tea.NewCursor(m.cursorCol, m.cursorLine)
 	cursor.Shape = tea.CursorBar
@@ -123,6 +171,7 @@ func (m editorModel) View() tea.View {
 	return v
 }
 
+// builds the initial editor model and runs the bubbletea program
 func startEditor(file string, content string) {
 	lines := strings.Split(content, "\n")
 	editor := tea.NewProgram(editorModel{

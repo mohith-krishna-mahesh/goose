@@ -7,10 +7,12 @@ import (
 	"path/filepath"
 )
 
+// opens a blank, unnamed editor buffer
 func openScratchBuffer() {
 	startEditor("", "")
 }
 
+// opens file for editing, creating it if it doesn't exist
 func openFile(file string) {
 	var data []byte
 	var err error
@@ -35,6 +37,7 @@ func openFile(file string) {
 	startEditor(file, string(data))
 }
 
+// opens file in the read-only rendered viewer
 func handleQuack(file string) {
 	exists := fileExists(file)
 	if exists {
@@ -50,6 +53,7 @@ func handleQuack(file string) {
 	}
 }
 
+// prints the last n recently opened file names
 func handleGander(n int) {
 	if !recentsExists() {
 		return
@@ -72,10 +76,12 @@ func handleGander(n int) {
 	}
 }
 
+// prints the CLI usage and keybinding help text
 func handleHelp() {
 	fmt.Println(helpMessage)
 }
 
+// prints the fallback message for unrecognized input
 func handleUnknownCommand() {
 	fmt.Println(unknownCommandMessage)
 }
