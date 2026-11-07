@@ -13,34 +13,35 @@ import (
 
 // represents the complete state of the text editor
 type editorModel struct {
-	content []string
-	file string
-	cursorLine int
-	cursorCol int
-	modified bool
-	history []editorState
-	historyIndex int
+	content           []string
+	file              string
+	cursorLine        int
+	cursorCol         int
+	modified          bool
+	history           []editorState
+	historyIndex      int
 	savedHistoryIndex int
-	selectLine int
-	selectCol int
-	selecting bool
-	prompt *huh.Form
-	quitAfterSave bool
-	promptSaveAs bool
-	picker filepicker.Model
-	pickerActive bool
-	width  int
-	height int
-	scrollLine int
-	scrollCol  int
-	openAfterSave bool
+	selectLine        int
+	selectCol         int
+	selecting         bool
+	prompt            *huh.Form
+	quitAfterSave     bool
+	promptSaveAs      bool
+	picker            filepicker.Model
+	pickerActive      bool
+	width             int
+	height            int
+	scrollLine        int
+	scrollCol         int
+	openAfterSave     bool
+	highlighter       *Highlighter
 }
 
 // represents a single snapshot in the undo/redo history
 type editorState struct {
-	content []string
+	content    []string
 	cursorLine int
-	cursorCol int
+	cursorCol  int
 }
 
 // returns the initial command for the editor
@@ -66,6 +67,10 @@ func (m editorModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.prompt = nil
 				m.promptSaveAs = false
 				m.file = filename
+				if m.highlighter != nil {
+					m.highlighter.Close()
+				}
+				m.highlighter = newHighlighter(m.file, strings.Join(m.content, "\n"))
 				if err := m.save(); err != nil {
 					reportError("Could not save file:", err)
 					m.file = ""
@@ -147,6 +152,10 @@ func (m editorModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.historyIndex = 0
 			m.savedHistoryIndex = 0
 			m.pickerActive = false
+			if m.highlighter != nil {
+				m.highlighter.Close()
+			}
+			m.highlighter = newHighlighter(m.file, strings.Join(m.content, "\n"))
 			updateRecents(file)
 			return m, nil
 		}
@@ -267,14 +276,14 @@ func startEditor(file string, content string) {
 	picker.ShowSize = false
 	picker.ShowPermissions = false
 	picker.Styles = filepicker.Styles{
-		DisabledCursor:  lipgloss.NewStyle().Faint(true),
-		DisabledFile:    lipgloss.NewStyle().Faint(true),
-		Cursor:          lipgloss.NewStyle().Bold(true),
-		Directory:       lipgloss.NewStyle().Bold(true),
-		File:            lipgloss.NewStyle(),
-		Permission:      lipgloss.NewStyle().Faint(true),
-		Selected:        lipgloss.NewStyle().Bold(true),
-		Symlink:         lipgloss.NewStyle().Faint(true),
+		DisabledCursor: lipgloss.NewStyle().Faint(true),
+		DisabledFile:   lipgloss.NewStyle().Faint(true),
+		Cursor:         lipgloss.NewStyle().Bold(true),
+		Directory:      lipgloss.NewStyle().Bold(true),
+		File:           lipgloss.NewStyle(),
+		Permission:     lipgloss.NewStyle().Faint(true),
+		Selected:       lipgloss.NewStyle().Bold(true),
+		Symlink:        lipgloss.NewStyle().Faint(true),
 	}
 	editor := tea.NewProgram(editorModel{
 		content: lines,
@@ -287,6 +296,7 @@ func startEditor(file string, content string) {
 		historyIndex:      0,
 		savedHistoryIndex: 0,
 		picker:            picker,
+		highlighter:       newHighlighter(file, content),
 	})
 	_, err := editor.Run()
 	if err != nil {

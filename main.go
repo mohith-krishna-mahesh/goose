@@ -18,7 +18,7 @@ func main() {
 	case 1:
 		openScratchBuffer()
 	case 2:
-		switch args[1]{
+		switch args[1] {
 		case "gander":
 			handleGander(5)
 		case "help":
@@ -27,13 +27,13 @@ func main() {
 			openFile(args[1])
 		}
 	case 3:
-		if args[1] == "quack"{
+		if args[1] == "quack" {
 			handleQuack(args[2])
 		} else {
 			handleUnknownCommand()
 		}
 	case 4:
-		if args[1] == "gander" && args[2] == "-n"{
+		if args[1] == "gander" && args[2] == "-n" {
 			n, err := strconv.Atoi(args[3])
 			if err != nil {
 				fmt.Println("Invalid Number")

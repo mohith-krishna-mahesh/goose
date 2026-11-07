@@ -67,7 +67,7 @@ func updateRecents(file string) {
 
 // prints a labeled error message to the terminal
 func reportError(message string, err error) {
-    fmt.Println(message, err)
+	fmt.Println(message, err)
 }
 
 // WindowComponent defines the data required to render a standard Goose framed window

@@ -388,6 +388,7 @@ func (m editorModel) renderContent() string {
 		graphemes := uniseg.NewGraphemes(string(line))
 		runeCol := 0
 		column := 0
+		activeStyle := ""
 		for graphemes.Next() {
 			cluster := graphemes.Str()
 			runes := graphemes.Runes()
@@ -405,20 +406,34 @@ func (m editorModel) renderContent() string {
 						break
 					}
 				}
+				desiredStyle := ""
 				if selected {
-					b.WriteString("\x1b[7m")
+					desiredStyle = "\x1b[7m"
+				} else if m.highlighter != nil {
+					desiredStyle = m.highlighter.getStyleAt(i, runeCol)
 				}
+
+				if desiredStyle != activeStyle {
+					if activeStyle != "" {
+						b.WriteString(ansiReset)
+					}
+					if desiredStyle != "" {
+						b.WriteString(desiredStyle)
+					}
+					activeStyle = desiredStyle
+				}
+
 				if cluster == "\t" {
 					b.WriteString(strings.Repeat(" ", width))
 				} else {
 					b.WriteString(cluster)
 				}
-				if selected {
-					b.WriteString("\x1b[0m")
-				}
 			}
 			column += width
 			runeCol += len(runes)
+		}
+		if activeStyle != "" {
+			b.WriteString(ansiReset)
 		}
 		if i < endLine-1 {
 			b.WriteByte('\n')
@@ -699,6 +714,9 @@ func (m *editorModel) recordState() {
 		cursorCol:  m.cursorCol,
 	})
 	m.historyIndex++
+	if m.highlighter != nil {
+		m.highlighter.highlight(strings.Join(m.content, "\n"))
+	}
 }
 
 // discards any redo history before a new edit begins
@@ -720,9 +738,12 @@ func (m *editorModel) undo() {
 	m.cursorCol = state.cursorCol
 	m.selecting = false
 	m.modified = m.historyIndex != m.savedHistoryIndex
+	if m.highlighter != nil {
+		m.highlighter.highlight(strings.Join(m.content, "\n"))
+	}
 }
 
-// reapplies the next state in the undo history
+// reapplies the next state in the redo history
 func (m *editorModel) redo() {
 	if m.historyIndex >= len(m.history)-1 {
 		return
@@ -734,6 +755,9 @@ func (m *editorModel) redo() {
 	m.cursorCol = state.cursorCol
 	m.selecting = false
 	m.modified = m.historyIndex != m.savedHistoryIndex
+	if m.highlighter != nil {
+		m.highlighter.highlight(strings.Join(m.content, "\n"))
+	}
 }
 
 // Save / Quit
