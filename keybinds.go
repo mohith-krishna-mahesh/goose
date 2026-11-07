@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"unicode"
@@ -428,85 +427,50 @@ func (m editorModel) renderContent() string {
 	return b.String()
 }
 
-// renders the editor header with the current file path and Goose label
-func (m editorModel) renderHeader() string {
-	const padding = 1
-	width := max(m.width-2, 0)
-	path := "Scratch"
-	if m.file != "" {
-		if absolute, err := filepath.Abs(m.file); err == nil {
-			path = absolute
-		} else {
-			path = m.file
-		}
-	}
-	left := lipgloss.NewStyle().
-		Width(max(width-8, 0)).
-		PaddingLeft(padding).
-		Render(path)
-	right := lipgloss.NewStyle().
-		Width(8).
-		Align(lipgloss.Right).
-		Bold(true).
-		Render("GOOSE")
-	return lipgloss.JoinHorizontal(
-		lipgloss.Top,
-		left,
-		right,
-	)
+// returns the editor window dimensions for WindowComponent
+func (m editorModel) WindowDimensions() (int, int) {
+	return m.width, m.height
 }
 
-// renders the editor footer with common commands and cursor position
-func (m editorModel) renderFooter() string {
-	const padding = 1
-	width := max(m.width-2, 0)
+// returns the header metadata for WindowComponent
+func (m editorModel) HeaderInfo() (string, string, string) {
+	return m.file, "Scratch", "GOOSE"
+}
+
+// returns the footer metadata for WindowComponent
+func (m editorModel) FooterInfo() (string, string) {
 	commands := "Ctrl+S Save   Ctrl+O Open   Ctrl+Z Undo   Ctrl+Q Quit"
 	position := fmt.Sprintf(
 		"Ln %d, Col %d",
 		m.cursorLine+1,
 		m.visualColumn()+1,
 	)
-	leftWidth := max(width-lipgloss.Width(position), 0)
-	left := lipgloss.NewStyle().
-		Width(leftWidth).
-		PaddingLeft(padding).
-		Render(commands)
-	right := lipgloss.NewStyle().
-		Width(lipgloss.Width(position)).
-		Align(lipgloss.Right).
-		Render(position)
-	return lipgloss.JoinHorizontal(
-		lipgloss.Top,
-		left,
-		right,
-	)
+	return commands, position
+}
+
+// returns the scrollable text content for WindowComponent
+func (m editorModel) Content() string {
+	return m.renderContent()
+}
+
+// renders the editor header with the current file path and Goose label
+func (m editorModel) renderHeader() string {
+	file, fallback, label := m.HeaderInfo()
+	return renderHeader(m.width, file, fallback, label)
+}
+
+// renders the editor footer with common commands and cursor position
+func (m editorModel) renderFooter() string {
+	commands, position := m.FooterInfo()
+	return renderFooter(m.width, commands, position)
 }
 
 // renders the complete editor window
 func (m editorModel) renderEditor() string {
-	header := lipgloss.NewStyle().
-		Width(max(m.width-2, 0)).
-		BorderStyle(lipgloss.NormalBorder()).
-		BorderBottom(true).
-		Render(m.renderHeader())
-	content := lipgloss.NewStyle().
-		Width(max(m.width, 0)).
-		Height(max(m.height-4, 0)).
-		Render(m.renderContent())
-	footer := lipgloss.NewStyle().
-		Width(max(m.width-2, 0)).
-		BorderStyle(lipgloss.NormalBorder()).
-		BorderTop(true).
-		Render(m.renderFooter())
-	return lipgloss.JoinVertical(
-		lipgloss.Left,
-		header,
-		content,
-		footer,
-	)
+	return renderFramedWindow(m)
 }
 
-/// renders the file picker as a centered styled overlay
+// renders the file picker as a centered styled overlay
 func (m editorModel) renderFilePicker() string {
 	const contentWidth = filePickerWidth - 4
 	header := lipgloss.NewStyle().

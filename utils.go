@@ -5,6 +5,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"charm.land/lipgloss/v2"
 )
 
 // reports whether the given path exists and is a regular file
@@ -66,4 +68,96 @@ func updateRecents(file string) {
 // prints a labeled error message to the terminal
 func reportError(message string, err error) {
     fmt.Println(message, err)
+}
+
+// WindowComponent defines the data required to render a standard Goose framed window
+type WindowComponent interface {
+	WindowDimensions() (width int, height int)
+	HeaderInfo() (file string, fallbackTitle string, label string)
+	FooterInfo() (commands string, position string)
+	Content() string
+}
+
+// renders a header bar with file path on the left and a brand label on the right
+func renderHeader(width int, file string, fallbackTitle string, label string) string {
+	const padding = 1
+	innerWidth := max(width-2, 0)
+	path := fallbackTitle
+	if file != "" {
+		if absolute, err := filepath.Abs(file); err == nil {
+			path = absolute
+		} else {
+			path = file
+		}
+	}
+	labelWidth := max(lipgloss.Width(label), 8)
+	left := lipgloss.NewStyle().
+		Width(max(innerWidth-labelWidth, 0)).
+		PaddingLeft(padding).
+		Render(path)
+	right := lipgloss.NewStyle().
+		Width(labelWidth).
+		Align(lipgloss.Right).
+		Bold(true).
+		Render(label)
+	return lipgloss.JoinHorizontal(
+		lipgloss.Top,
+		left,
+		right,
+	)
+}
+
+// renders a footer bar with commands on the left and position status on the right
+func renderFooter(width int, commands string, position string) string {
+	const padding = 1
+	innerWidth := max(width-2, 0)
+	posWidth := lipgloss.Width(position)
+	leftWidth := max(innerWidth-posWidth, 0)
+	left := lipgloss.NewStyle().
+		Width(leftWidth).
+		PaddingLeft(padding).
+		Render(commands)
+	right := lipgloss.NewStyle().
+		Width(posWidth).
+		Align(lipgloss.Right).
+		Render(position)
+	return lipgloss.JoinHorizontal(
+		lipgloss.Top,
+		left,
+		right,
+	)
+}
+
+// renders a complete framed window with bordered header, content, and bordered footer
+func renderWindow(width int, height int, header string, content string, footer string) string {
+	headerBox := lipgloss.NewStyle().
+		Width(max(width-2, 0)).
+		BorderStyle(lipgloss.NormalBorder()).
+		BorderBottom(true).
+		Render(header)
+	contentBox := lipgloss.NewStyle().
+		Width(max(width, 0)).
+		Height(max(height-4, 0)).
+		Render(content)
+	footerBox := lipgloss.NewStyle().
+		Width(max(width-2, 0)).
+		BorderStyle(lipgloss.NormalBorder()).
+		BorderTop(true).
+		Render(footer)
+	return lipgloss.JoinVertical(
+		lipgloss.Left,
+		headerBox,
+		contentBox,
+		footerBox,
+	)
+}
+
+// renders a complete framed window for any component implementing WindowComponent
+func renderFramedWindow[T WindowComponent](component T) string {
+	w, h := component.WindowDimensions()
+	file, fallback, label := component.HeaderInfo()
+	cmds, pos := component.FooterInfo()
+	header := renderHeader(w, file, fallback, label)
+	footer := renderFooter(w, cmds, pos)
+	return renderWindow(w, h, header, component.Content(), footer)
 }
