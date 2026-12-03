@@ -8,11 +8,10 @@ import (
 	"golang.design/x/clipboard"
 )
 
+var clipboardReady bool
+
 func main() {
-	if err := clipboard.Init(); err != nil {
-		fmt.Println("Clipboard unavailable:", err)
-		return
-	}
+	clipboardReady = clipboard.Init() == nil
 	args := os.Args
 	switch len(args) {
 	case 1:

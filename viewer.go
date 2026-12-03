@@ -34,8 +34,6 @@ func newViewerModel(file string, content string) viewerModel {
 		width:    80,
 		height:   24,
 	}
-	m.renderMarkdown()
-	m.ready = true
 	return m
 }
 

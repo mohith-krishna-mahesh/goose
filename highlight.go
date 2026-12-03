@@ -34,6 +34,7 @@ type HighlightSpan struct {
 	StartCol int
 	EndCol   int
 	Style    string // ANSI escape sequence for foreground color
+	Priority int
 }
 
 // Highlighter stores syntax highlighting state powered by Tree-Sitter
@@ -85,13 +86,13 @@ const goHighlightQuery = `
 (type_identifier) @type
 (package_identifier) @type
 
+(field_identifier) @field
+(parameter_declaration name: (identifier) @variable.parameter)
+
 (function_declaration name: (identifier) @function)
 (method_declaration name: (field_identifier) @function)
 (call_expression function: (identifier) @function)
 (call_expression function: (selector_expression field: (field_identifier) @function))
-
-(field_identifier) @field
-(parameter_declaration name: (identifier) @variable.parameter)
 
 (interpreted_string_literal) @string
 (raw_string_literal) @string
@@ -125,15 +126,15 @@ const pyHighlightQuery = `
   (none)
 ] @constant.builtin
 
+(parameters (identifier) @variable.parameter)
+(default_parameter name: (identifier) @variable.parameter)
+(attribute attribute: (identifier) @field)
+
 (function_definition name: (identifier) @function)
 (call function: (identifier) @function)
 (call function: (attribute attribute: (identifier) @function))
 (class_definition name: (identifier) @type)
 (decorator) @attribute
-
-(parameters (identifier) @variable.parameter)
-(default_parameter name: (identifier) @variable.parameter)
-(attribute attribute: (identifier) @field)
 
 (string) @string
 (integer) @number
@@ -165,14 +166,13 @@ const jsHighlightQuery = `
   (undefined)
 ] @constant.builtin
 
+(property_identifier) @field
+(class_declaration name: (identifier) @type)
+
 (function_declaration name: (identifier) @function)
 (method_definition name: (property_identifier) @function)
 (call_expression function: (identifier) @function)
 (call_expression function: (member_expression property: (property_identifier) @function))
-(arrow_function) @keyword
-
-(property_identifier) @field
-(class_declaration name: (identifier) @type)
 
 (string) @string
 (template_string) @string
@@ -212,6 +212,8 @@ const tsHighlightQuery = `
   (undefined)
 ] @constant.builtin
 
+(property_identifier) @field
+
 (function_declaration name: (identifier) @function)
 (method_definition name: (property_identifier) @function)
 (call_expression function: (identifier) @function)
@@ -222,8 +224,6 @@ const tsHighlightQuery = `
 (class_declaration name: (type_identifier) @type)
 (interface_declaration name: (type_identifier) @type)
 (enum_declaration name: (identifier) @type)
-
-(property_identifier) @field
 
 (string) @string
 (template_string) @string
@@ -257,6 +257,8 @@ const tsxHighlightQuery = `
   (undefined)
 ] @constant.builtin
 
+(property_identifier) @field
+
 (function_declaration name: (identifier) @function)
 (method_definition name: (property_identifier) @function)
 (call_expression function: (identifier) @function)
@@ -264,8 +266,6 @@ const tsxHighlightQuery = `
 
 (type_identifier) @type
 (predefined_type) @type
-
-(property_identifier) @field
 
 (string) @string
 (template_string) @string
@@ -293,6 +293,8 @@ const rustHighlightQuery = `
   (self)
 ] @constant.builtin
 
+(field_identifier) @field
+
 (function_item name: (identifier) @function)
 (call_expression function: (identifier) @function)
 (call_expression function: (field_expression field: (field_identifier) @function))
@@ -300,8 +302,6 @@ const rustHighlightQuery = `
 
 (type_identifier) @type
 (primitive_type) @type
-
-(field_identifier) @field
 
 (string_literal) @string
 (raw_string_literal) @string
@@ -336,14 +336,14 @@ const cHighlightQuery = `
   (null)
 ] @constant.builtin
 
+(field_identifier) @field
+
 (function_declarator declarator: (identifier) @function)
 (call_expression function: (identifier) @function)
 (call_expression function: (field_expression field: (field_identifier) @function))
 
 (type_identifier) @type
 (primitive_type) @type
-
-(field_identifier) @field
 
 (string_literal) @string
 (char_literal) @string
@@ -352,9 +352,7 @@ const cHighlightQuery = `
 (number_literal) @number
 
 (comment) @comment
-(preproc_include) @keyword
-(preproc_def) @keyword
-(preproc_function_def) @keyword
+["#include" "#define"] @keyword
 
 [
   "+" "-" "*" "/" "%" "++" "--"
@@ -385,14 +383,14 @@ const cppHighlightQuery = `
   (null)
 ] @constant.builtin
 
+(field_identifier) @field
+
 (function_declarator declarator: (identifier) @function)
 (call_expression function: (identifier) @function)
 (call_expression function: (field_expression field: (field_identifier) @function))
 
 (type_identifier) @type
 (primitive_type) @type
-
-(field_identifier) @field
 
 (string_literal) @string
 (char_literal) @string
@@ -401,9 +399,7 @@ const cppHighlightQuery = `
 (number_literal) @number
 
 (comment) @comment
-(preproc_include) @keyword
-(preproc_def) @keyword
-(preproc_function_def) @keyword
+["#include" "#define"] @keyword
 `
 
 const csharpHighlightQuery = `
@@ -551,9 +547,14 @@ const cssHighlightQuery = `
 const yamlHighlightQuery = `
 (comment) @comment
 (string_scalar) @string
+(double_quote_scalar) @string
+(single_quote_scalar) @string
+(integer_scalar) @number
+(float_scalar) @number
 (boolean_scalar) @constant.builtin
 (null_scalar) @constant.builtin
 (block_mapping_pair key: (flow_node) @field)
+(flow_pair key: (flow_node) @field)
 `
 
 const tomlHighlightQuery = `
@@ -581,17 +582,10 @@ const markdownHighlightQuery = `
 `
 
 const dockerfileHighlightQuery = `
-(from_instruction) @keyword
-(run_instruction) @keyword
-(cmd_instruction) @keyword
-(env_instruction) @keyword
-(expose_instruction) @keyword
-(copy_instruction) @keyword
-(entrypoint_instruction) @keyword
-(volume_instruction) @keyword
-(user_instruction) @keyword
-(workdir_instruction) @keyword
-(arg_instruction) @keyword
+[
+  "FROM" "RUN" "CMD" "ENV" "EXPOSE" "COPY"
+  "ENTRYPOINT" "VOLUME" "USER" "WORKDIR" "ARG"
+] @keyword
 (image_name) @type
 (comment) @comment
 (double_quoted_string) @string
@@ -643,17 +637,27 @@ const luaHighlightQuery = `
 (local) @keyword
 (function_start) @keyword
 (function_end) @keyword
-(return_statement) @keyword
-(for_statement) @keyword
-(if_statement) @keyword
-(while_statement) @keyword
-(repeat_statement) @keyword
+(if_start) @keyword
+(if_then) @keyword
+(if_elseif) @keyword
+(if_else) @keyword
+(if_end) @keyword
+(for_start) @keyword
+(for_in) @keyword
+(for_do) @keyword
+(for_end) @keyword
+(while_start) @keyword
+(while_do) @keyword
+(while_end) @keyword
+(repeat_start) @keyword
+(repeat_until) @keyword
+"return" @keyword
 
 (boolean) @constant.builtin
 (nil) @constant.builtin
 
 (function_statement name: (identifier) @function)
-(function_call name: (identifier) @function)
+(function_call . (identifier) @function)
 
 (comment) @comment
 (string) @string
@@ -669,17 +673,29 @@ func detectLanguageFromShebang(content string) (*sitter.Language, string) {
 	if idx := strings.IndexByte(content, '\n'); idx != -1 {
 		firstLine = content[:idx]
 	}
-	line := strings.ToLower(firstLine)
+	fields := strings.Fields(strings.TrimPrefix(firstLine, "#!"))
+	if len(fields) == 0 {
+		return nil, ""
+	}
+	interp := strings.ToLower(filepath.Base(fields[0]))
+	if interp == "env" {
+		for _, f := range fields[1:] {
+			if !strings.HasPrefix(f, "-") {
+				interp = strings.ToLower(filepath.Base(f))
+				break
+			}
+		}
+	}
 	switch {
-	case strings.Contains(line, "python"):
+	case strings.HasPrefix(interp, "python"):
 		return python.GetLanguage(), pyHighlightQuery
-	case strings.Contains(line, "bash") || strings.Contains(line, "sh") || strings.Contains(line, "zsh"):
+	case interp == "bash" || interp == "sh" || interp == "zsh" || interp == "dash" || interp == "ash" || interp == "ksh":
 		return bash.GetLanguage(), bashHighlightQuery
-	case strings.Contains(line, "node") || strings.Contains(line, "deno") || strings.Contains(line, "bun"):
+	case interp == "node" || interp == "nodejs" || interp == "deno" || interp == "bun":
 		return javascript.GetLanguage(), jsHighlightQuery
-	case strings.Contains(line, "ruby"):
+	case strings.HasPrefix(interp, "ruby"):
 		return ruby.GetLanguage(), rubyHighlightQuery
-	case strings.Contains(line, "lua"):
+	case strings.HasPrefix(interp, "lua"):
 		return lua.GetLanguage(), luaHighlightQuery
 	default:
 		return nil, ""
@@ -768,6 +784,33 @@ func captureToANSI(name string) string {
 		return ansiPunct
 	default:
 		return ansiIdent
+	}
+}
+
+// capturePriority returns precedence when multiple captures cover the exact same span
+func capturePriority(name string) int {
+	switch {
+	case strings.HasPrefix(name, "comment"):
+		return 9
+	case strings.HasPrefix(name, "function"), strings.HasPrefix(name, "method"):
+		return 8
+	case strings.HasPrefix(name, "keyword"), strings.HasPrefix(name, "tag"):
+		return 7
+	case strings.HasPrefix(name, "type"), strings.HasPrefix(name, "attribute"):
+		return 6
+	case strings.HasPrefix(name, "constant"), strings.HasPrefix(name, "boolean"):
+		return 5
+	case strings.HasPrefix(name, "field"), strings.HasPrefix(name, "property"):
+		return 4
+	case strings.HasPrefix(name, "string"), strings.HasPrefix(name, "character"),
+		strings.HasPrefix(name, "number"), strings.HasPrefix(name, "float"):
+		return 3
+	case strings.HasPrefix(name, "operator"):
+		return 2
+	case strings.HasPrefix(name, "variable"):
+		return 1
+	default:
+		return 0
 	}
 }
 
@@ -896,6 +939,7 @@ func (h *Highlighter) highlight(content string) {
 			endPoint := node.EndPoint()
 			captureName := h.query.CaptureNameForId(capture.Index)
 			color := captureToANSI(captureName)
+			prio := capturePriority(captureName)
 
 			startRow := int(startPoint.Row)
 			endRow := int(endPoint.Row)
@@ -925,6 +969,7 @@ func (h *Highlighter) highlight(content string) {
 					StartCol: startCol,
 					EndCol:   endCol,
 					Style:    color,
+					Priority: prio,
 				})
 			}
 		}
@@ -944,12 +989,19 @@ func (h *Highlighter) getStyleAt(line, col int) string {
 		h.lastLine = line
 		h.lastSpans = spans
 	}
-	// Later captures override earlier captures for nested AST nodes
-	for i := len(spans) - 1; i >= 0; i-- {
-		span := spans[i]
+	// Narrowest matching span wins; ties break by higher priority, then later capture
+	bestStyle := ""
+	bestLen := int(^uint(0) >> 1)
+	bestPrio := -1
+	for _, span := range spans {
 		if col >= span.StartCol && col < span.EndCol {
-			return span.Style
+			spanLen := span.EndCol - span.StartCol
+			if spanLen < bestLen || (spanLen == bestLen && span.Priority >= bestPrio) {
+				bestLen = spanLen
+				bestPrio = span.Priority
+				bestStyle = span.Style
+			}
 		}
 	}
-	return ""
+	return bestStyle
 }

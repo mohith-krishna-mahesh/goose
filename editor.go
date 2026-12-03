@@ -63,20 +63,24 @@ func (m editorModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		if m.prompt.State == huh.StateCompleted {
 			if m.promptSaveAs {
-				filename := m.prompt.GetString("filename")
+				filename := strings.TrimSpace(m.prompt.GetString("filename"))
 				m.prompt = nil
 				m.promptSaveAs = false
+				prevFile := m.file
+				prevHL := m.highlighter
 				m.file = filename
-				if m.highlighter != nil {
-					m.highlighter.Close()
-				}
-				m.highlighter = newHighlighter(m.file, strings.Join(m.content, "\n"))
 				if err := m.save(); err != nil {
 					reportError("Could not save file:", err)
-					m.file = ""
+					m.file = prevFile
+					m.highlighter = prevHL
 					m.openAfterSave = false
+					m.quitAfterSave = false
 					return m, nil
 				}
+				if prevHL != nil {
+					prevHL.Close()
+				}
+				m.highlighter = newHighlighter(m.file, strings.Join(m.content, "\n"))
 				if m.openAfterSave {
 					m.openAfterSave = false
 					m.pickerActive = true
@@ -91,12 +95,12 @@ func (m editorModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.prompt = nil
 				if save {
 					if m.file == "" {
-						m.openAfterSave = true
 						return m, m.saveAs()
 					}
 					if err := m.save(); err != nil {
 						reportError("Could not save file:", err)
 						m.openAfterSave = false
+						m.quitAfterSave = false
 						return m, nil
 					}
 					if m.openAfterSave {
@@ -136,7 +140,8 @@ func (m editorModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				reportError(couldNotOpenFileMessage, err)
 				return m, nil
 			}
-			m.content = strings.Split(string(data), "\n")
+			normalized := normalizeLineEndings(string(data))
+			m.content = strings.Split(normalized, "\n")
 			m.file = file
 			m.cursorLine = 0
 			m.cursorCol = 0
@@ -155,7 +160,7 @@ func (m editorModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if m.highlighter != nil {
 				m.highlighter.Close()
 			}
-			m.highlighter = newHighlighter(m.file, strings.Join(m.content, "\n"))
+			m.highlighter = newHighlighter(m.file, normalized)
 			updateRecents(file)
 			return m, nil
 		}
@@ -177,6 +182,14 @@ func (m editorModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.moveLeft()
 		case "right":
 			m.moveRight()
+		case "home":
+			m.moveHome()
+		case "end":
+			m.moveEnd()
+		case "pgup":
+			m.movePageUp()
+		case "pgdown":
+			m.movePageDown()
 		case "shift+up":
 			m.selectDirection(m.moveUp)
 		case "shift+down":
@@ -185,6 +198,14 @@ func (m editorModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.selectDirection(m.moveLeft)
 		case "shift+right":
 			m.selectDirection(m.moveRight)
+		case "shift+home":
+			m.selectDirection(m.moveHome)
+		case "shift+end":
+			m.selectDirection(m.moveEnd)
+		case "shift+pgup":
+			m.selectDirection(m.movePageUp)
+		case "shift+pgdown":
+			m.selectDirection(m.movePageDown)
 		case "ctrl+up":
 			m.moveTop()
 		case "ctrl+down":
@@ -199,6 +220,8 @@ func (m editorModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.enter()
 		case "backspace":
 			m.backspace()
+		case "delete":
+			m.deleteForward()
 		case "tab":
 			m.tab()
 		case "ctrl+c":
@@ -267,8 +290,15 @@ func (m editorModel) View() tea.View {
 	return v
 }
 
+// normalizes CRLF and lone CR line endings to LF
+func normalizeLineEndings(s string) string {
+	s = strings.ReplaceAll(s, "\r\n", "\n")
+	return strings.ReplaceAll(s, "\r", "\n")
+}
+
 // builds the initial editor model and runs the bubbletea program
 func startEditor(file string, content string) {
+	content = normalizeLineEndings(content)
 	lines := strings.Split(content, "\n")
 	picker := filepicker.New()
 	picker.DirAllowed = true
@@ -298,7 +328,10 @@ func startEditor(file string, content string) {
 		picker:            picker,
 		highlighter:       newHighlighter(file, content),
 	})
-	_, err := editor.Run()
+	finalModel, err := editor.Run()
+	if fm, ok := finalModel.(editorModel); ok && fm.highlighter != nil {
+		fm.highlighter.Close()
+	}
 	if err != nil {
 		reportError(couldNotStartEditorMessage, err)
 	}

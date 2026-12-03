@@ -17,39 +17,31 @@ import (
 
 // Movement
 
+// clamps and grapheme-aligns cursorCol to the current line
+func (m *editorModel) clampCursorCol() {
+	line := m.content[m.cursorLine]
+	lineLen := len([]rune(line))
+	if m.cursorCol > lineLen {
+		m.cursorCol = lineLen
+	}
+	m.cursorCol = previousGraphemeBoundary(line, m.cursorCol)
+}
+
 // moves the cursor up one grapheme-aligned line, clamped to line length
 func (m *editorModel) moveUp() {
-	if m.selecting {
-		m.selecting = false
-		return
-	}
+	m.selecting = false
 	if m.cursorLine > 0 {
 		m.cursorLine--
-		if m.cursorCol > len([]rune(m.content[m.cursorLine])) {
-			m.cursorCol = len([]rune(m.content[m.cursorLine]))
-		}
-		m.cursorCol = previousGraphemeBoundary(
-			m.content[m.cursorLine],
-			m.cursorCol,
-		)
+		m.clampCursorCol()
 	}
 }
 
 // moves the cursor down one grapheme-aligned line, clamped to line length
 func (m *editorModel) moveDown() {
-	if m.selecting {
-		m.selecting = false
-		return
-	}
+	m.selecting = false
 	if m.cursorLine < len(m.content)-1 {
 		m.cursorLine++
-		if m.cursorCol > len([]rune(m.content[m.cursorLine])) {
-			m.cursorCol = len([]rune(m.content[m.cursorLine]))
-		}
-		m.cursorCol = previousGraphemeBoundary(
-			m.content[m.cursorLine],
-			m.cursorCol,
-		)
+		m.clampCursorCol()
 	}
 }
 
@@ -89,32 +81,51 @@ func (m *editorModel) moveRight() {
 
 // Word and document movement
 
+// moves the cursor to the start of the current line
+func (m *editorModel) moveHome() {
+	m.selecting = false
+	m.cursorCol = 0
+}
+
+// moves the cursor to the end of the current line
+func (m *editorModel) moveEnd() {
+	m.selecting = false
+	m.cursorCol = len([]rune(m.content[m.cursorLine]))
+}
+
+// moves the cursor up by one viewport page
+func (m *editorModel) movePageUp() {
+	m.selecting = false
+	step := max(m.height-4, 1)
+	m.cursorLine = max(m.cursorLine-step, 0)
+	m.clampCursorCol()
+}
+
+// moves the cursor down by one viewport page
+func (m *editorModel) movePageDown() {
+	m.selecting = false
+	step := max(m.height-4, 1)
+	m.cursorLine = min(m.cursorLine+step, len(m.content)-1)
+	m.clampCursorCol()
+}
+
 // moves the cursor to the beginning of the file
 func (m *editorModel) moveTop() {
-	if m.selecting {
-		m.selecting = false
-		return
-	}
+	m.selecting = false
 	m.cursorLine = 0
 	m.cursorCol = 0
 }
 
 // moves the cursor to the end of the file
 func (m *editorModel) moveBottom() {
-	if m.selecting {
-		m.selecting = false
-		return
-	}
+	m.selecting = false
 	m.cursorLine = len(m.content) - 1
 	m.cursorCol = len([]rune(m.content[m.cursorLine]))
 }
 
 // moves the cursor to the beginning of the previous word
 func (m *editorModel) moveWordLeft() {
-	if m.selecting {
-		m.selecting = false
-		return
-	}
+	m.selecting = false
 	line := m.content[m.cursorLine]
 	if m.cursorCol == 0 {
 		if m.cursorLine > 0 {
@@ -158,14 +169,12 @@ func (m *editorModel) moveWordLeft() {
 			return
 		}
 	}
+	m.cursorCol = 0
 }
 
 // moves the cursor to the beginning of the next word
 func (m *editorModel) moveWordRight() {
-	if m.selecting {
-		m.selecting = false
-		return
-	}
+	m.selecting = false
 	line := m.content[m.cursorLine]
 	runes := []rune(line)
 	if m.cursorCol >= len(runes) {
@@ -218,10 +227,6 @@ func (m *editorModel) moveWordRight() {
 		}
 	}
 	m.cursorCol = len(runes)
-	if m.cursorLine < len(m.content)-1 {
-		m.cursorLine++
-		m.cursorCol = 0
-	}
 }
 
 // Selection
@@ -246,6 +251,7 @@ func (m *editorModel) selectAll() {
 	m.cursorLine = len(m.content) - 1
 	m.cursorCol = len([]rune(m.content[m.cursorLine]))
 	m.selecting = true
+	m.collapseIfEmpty()
 }
 
 // ends the current selection, moving the cursor to one edge
@@ -384,8 +390,16 @@ func (m editorModel) renderContent() string {
 	startLine := m.scrollLine
 	endLine := min(startLine+contentHeight, len(m.content))
 	for i := startLine; i < endLine; i++ {
-		line := []rune(m.content[i])
-		graphemes := uniseg.NewGraphemes(string(line))
+		if m.content[i] == "" {
+			if m.isSelected(i, 0) && m.scrollCol == 0 && m.width > 0 {
+				b.WriteString("\x1b[7m \x1b[0m")
+			}
+			if i < endLine-1 {
+				b.WriteByte('\n')
+			}
+			continue
+		}
+		graphemes := uniseg.NewGraphemes(m.content[i])
 		runeCol := 0
 		column := 0
 		activeStyle := ""
@@ -399,6 +413,10 @@ func (m editorModel) renderContent() string {
 			startColumn := column
 			endColumn := column + width
 			if endColumn > m.scrollCol && startColumn < m.scrollCol+m.width {
+				visStart := max(startColumn, m.scrollCol)
+				visEnd := min(endColumn, m.scrollCol+m.width)
+				visWidth := visEnd - visStart
+
 				selected := false
 				for j := range runes {
 					if m.isSelected(i, runeCol+j) {
@@ -423,8 +441,8 @@ func (m editorModel) renderContent() string {
 					activeStyle = desiredStyle
 				}
 
-				if cluster == "\t" {
-					b.WriteString(strings.Repeat(" ", width))
+				if cluster == "\t" || visWidth < width {
+					b.WriteString(strings.Repeat(" ", visWidth))
 				} else {
 					b.WriteString(cluster)
 				}
@@ -612,6 +630,33 @@ func (m *editorModel) backspace() {
 	}
 }
 
+// deletes the next grapheme or selection
+func (m *editorModel) deleteForward() {
+	if m.selecting {
+		m.clearRedoHistory()
+		m.deleteSelection()
+		m.recordState()
+		return
+	}
+	line := m.content[m.cursorLine]
+	currentLine := []rune(line)
+	if m.cursorCol < len(currentLine) {
+		m.clearRedoHistory()
+		end := nextGraphemeBoundary(line, m.cursorCol)
+		m.content[m.cursorLine] = string(
+			slices.Delete(currentLine, m.cursorCol, end),
+		)
+		m.modified = true
+		m.recordState()
+	} else if m.cursorLine < len(m.content)-1 {
+		m.clearRedoHistory()
+		m.content[m.cursorLine] += m.content[m.cursorLine+1]
+		m.content = slices.Delete(m.content, m.cursorLine+1, m.cursorLine+2)
+		m.modified = true
+		m.recordState()
+	}
+}
+
 // inserts text at the cursor, replacing any active selection
 func (m *editorModel) insertText(text []rune) {
 	if len(text) == 0 {
@@ -621,20 +666,23 @@ func (m *editorModel) insertText(text []rune) {
 	if m.selecting {
 		m.deleteSelection()
 	}
-	lines := strings.Split(string(text), "\n")
+	normalized := normalizeLineEndings(string(text))
+	textRunes := []rune(normalized)
+	lines := strings.Split(normalized, "\n")
 	current := []rune(m.content[m.cursorLine])
 	left, right := current[:m.cursorCol], current[m.cursorCol:]
 	if len(lines) == 1 {
 		m.content[m.cursorLine] = string(
-			slices.Insert(current, m.cursorCol, text...),
+			slices.Insert(current, m.cursorCol, textRunes...),
 		)
-		m.cursorCol += len(text)
+		m.cursorCol += len(textRunes)
 	} else {
 		m.content[m.cursorLine] = string(left) + lines[0]
-		insert := append(lines[1:], string(right))
-		m.content = slices.Insert(m.content, m.cursorLine+1, insert...)
-		m.cursorLine += len(lines) - 1
-		m.cursorCol = len([]rune(lines[len(lines)-1]))
+		lastIdx := len(lines) - 1
+		m.cursorCol = len([]rune(lines[lastIdx]))
+		lines[lastIdx] += string(right)
+		m.content = slices.Insert(m.content, m.cursorLine+1, lines[1:]...)
+		m.cursorLine += lastIdx
 	}
 	m.modified = true
 	m.recordState()
@@ -673,7 +721,7 @@ func (m *editorModel) tab() {
 
 // copies the selected text to the system clipboard
 func (m *editorModel) copy() {
-	if !m.selecting {
+	if !m.selecting || !clipboardReady {
 		return
 	}
 	clipboard.Write(
@@ -696,6 +744,9 @@ func (m *editorModel) cut() {
 
 // inserts clipboard contents at the cursor
 func (m *editorModel) paste() {
+	if !clipboardReady {
+		return
+	}
 	data, err := clipboard.Read(context.Background(), clipboard.FmtText)
 	if err != nil {
 		return
