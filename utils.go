@@ -11,6 +11,15 @@ import (
 	"github.com/mohith-krishna-mahesh/go-textkit/text"
 )
 
+// returns the process working directory, falling back to "." on error
+func workingDirectory() string {
+	dir, err := os.Getwd()
+	if err != nil {
+		return "."
+	}
+	return dir
+}
+
 // reports whether the given path exists and is a regular file
 func fileExists(file string) bool {
 	info, err := os.Stat(file)

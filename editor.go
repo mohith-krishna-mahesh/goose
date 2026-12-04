@@ -287,6 +287,7 @@ func (m editorModel) View() tea.View {
 func startEditor(file string, content string) {
 	content = text.Normalize(content)
 	picker := filepicker.New()
+	picker.CurrentDirectory = workingDirectory()
 	picker.DirAllowed = true
 	picker.FileAllowed = true
 	picker.ShowSize = false
