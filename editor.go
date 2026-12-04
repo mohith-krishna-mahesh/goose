@@ -2,46 +2,40 @@ package main
 
 import (
 	"os"
-	"slices"
 	"strings"
 
 	"charm.land/bubbles/v2/filepicker"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/huh/v2"
 	"charm.land/lipgloss/v2"
+
+	"github.com/mohith-krishna-mahesh/go-textkit/highlight"
+	"github.com/mohith-krishna-mahesh/go-textkit/text"
+	"github.com/mohith-krishna-mahesh/go-textkit/token"
 )
 
 // represents the complete state of the text editor
 type editorModel struct {
-	content           []string
-	file              string
-	cursorLine        int
-	cursorCol         int
-	modified          bool
-	history           []editorState
-	historyIndex      int
-	savedHistoryIndex int
-	selectLine        int
-	selectCol         int
-	selecting         bool
-	prompt            *huh.Form
-	quitAfterSave     bool
-	promptSaveAs      bool
-	picker            filepicker.Model
-	pickerActive      bool
-	width             int
-	height            int
-	scrollLine        int
-	scrollCol         int
-	openAfterSave     bool
-	highlighter       *Highlighter
-}
-
-// represents a single snapshot in the undo/redo history
-type editorState struct {
-	content    []string
-	cursorLine int
-	cursorCol  int
+	buf           *text.Buffer
+	file          string
+	cursorLine    int
+	cursorCol     int
+	history       *text.History
+	selectLine    int
+	selectCol     int
+	selecting     bool
+	prompt        *huh.Form
+	quitAfterSave bool
+	promptSaveAs  bool
+	picker        filepicker.Model
+	pickerActive  bool
+	width         int
+	height        int
+	scrollLine    int
+	scrollCol     int
+	openAfterSave bool
+	hl            highlight.Highlighter
+	marks         token.Set
 }
 
 // returns the initial command for the editor
@@ -67,12 +61,12 @@ func (m editorModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.prompt = nil
 				m.promptSaveAs = false
 				prevFile := m.file
-				prevHL := m.highlighter
+				prevHL := m.hl
 				m.file = filename
 				if err := m.save(); err != nil {
 					reportError("Could not save file:", err)
 					m.file = prevFile
-					m.highlighter = prevHL
+					m.hl = prevHL
 					m.openAfterSave = false
 					m.quitAfterSave = false
 					return m, nil
@@ -80,7 +74,8 @@ func (m editorModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				if prevHL != nil {
 					prevHL.Close()
 				}
-				m.highlighter = newHighlighter(m.file, strings.Join(m.content, "\n"))
+				m.hl = newHighlighter(m.file)
+				m.marks = m.hl.Highlight(m.buf.String())
 				if m.openAfterSave {
 					m.openAfterSave = false
 					m.pickerActive = true
@@ -140,27 +135,25 @@ func (m editorModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				reportError(couldNotOpenFileMessage, err)
 				return m, nil
 			}
-			normalized := normalizeLineEndings(string(data))
-			m.content = strings.Split(normalized, "\n")
+			normalized := text.Normalize(string(data))
+			m.buf = text.NewBuffer(normalized)
 			m.file = file
 			m.cursorLine = 0
 			m.cursorCol = 0
 			m.scrollLine = 0
 			m.scrollCol = 0
 			m.selecting = false
-			m.modified = false
-			m.history = []editorState{{
-				content:    slices.Clone(m.content),
-				cursorLine: 0,
-				cursorCol:  0,
-			}}
-			m.historyIndex = 0
-			m.savedHistoryIndex = 0
+			m.history = text.NewHistory(text.Snapshot{
+				Lines: m.buf.Lines(),
+				Line:  0,
+				Col:   0,
+			})
 			m.pickerActive = false
-			if m.highlighter != nil {
-				m.highlighter.Close()
+			if m.hl != nil {
+				m.hl.Close()
 			}
-			m.highlighter = newHighlighter(m.file, normalized)
+			m.hl = newHighlighter(m.file)
+			m.marks = m.hl.Highlight(normalized)
 			updateRecents(file)
 			return m, nil
 		}
@@ -242,7 +235,7 @@ func (m editorModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				reportError("Could not save file:", err)
 			}
 		case "ctrl+o":
-			if !m.modified {
+			if !m.history.Modified() {
 				m.pickerActive = true
 				return m, m.picker.Init()
 			}
@@ -290,16 +283,9 @@ func (m editorModel) View() tea.View {
 	return v
 }
 
-// normalizes CRLF and lone CR line endings to LF
-func normalizeLineEndings(s string) string {
-	s = strings.ReplaceAll(s, "\r\n", "\n")
-	return strings.ReplaceAll(s, "\r", "\n")
-}
-
 // builds the initial editor model and runs the bubbletea program
 func startEditor(file string, content string) {
-	content = normalizeLineEndings(content)
-	lines := strings.Split(content, "\n")
+	content = text.Normalize(content)
 	picker := filepicker.New()
 	picker.DirAllowed = true
 	picker.FileAllowed = true
@@ -315,22 +301,19 @@ func startEditor(file string, content string) {
 		Selected:       lipgloss.NewStyle().Bold(true),
 		Symlink:        lipgloss.NewStyle().Faint(true),
 	}
+	buf := text.NewBuffer(content)
+	hl := newHighlighter(file)
 	editor := tea.NewProgram(editorModel{
-		content: lines,
+		buf:     buf,
 		file:    file,
-		history: []editorState{{
-			content:    slices.Clone(lines),
-			cursorLine: 0,
-			cursorCol:  0,
-		}},
-		historyIndex:      0,
-		savedHistoryIndex: 0,
-		picker:            picker,
-		highlighter:       newHighlighter(file, content),
+		history: text.NewHistory(text.Snapshot{Lines: buf.Lines(), Line: 0, Col: 0}),
+		picker:  picker,
+		hl:      hl,
+		marks:   hl.Highlight(content),
 	})
 	finalModel, err := editor.Run()
-	if fm, ok := finalModel.(editorModel); ok && fm.highlighter != nil {
-		fm.highlighter.Close()
+	if fm, ok := finalModel.(editorModel); ok && fm.hl != nil {
+		fm.hl.Close()
 	}
 	if err != nil {
 		reportError(couldNotStartEditorMessage, err)

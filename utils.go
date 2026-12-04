@@ -7,7 +7,8 @@ import (
 	"strings"
 
 	"charm.land/lipgloss/v2"
-	"github.com/rivo/uniseg"
+
+	"github.com/mohith-krishna-mahesh/go-textkit/text"
 )
 
 // reports whether the given path exists and is a regular file
@@ -79,25 +80,6 @@ type WindowComponent interface {
 	Content() string
 }
 
-// truncates a string so its terminal display width does not exceed maxWidth
-func truncateWidth(s string, maxWidth int) string {
-	if maxWidth <= 0 {
-		return ""
-	}
-	var b strings.Builder
-	w := 0
-	g := uniseg.NewGraphemes(s)
-	for g.Next() {
-		cw := g.Width()
-		if w+cw > maxWidth {
-			break
-		}
-		b.WriteString(g.Str())
-		w += cw
-	}
-	return b.String()
-}
-
 // renders a header bar with file path on the left and a brand label on the right
 func renderHeader(width int, file string, fallbackTitle string, label string) string {
 	const padding = 1
@@ -112,7 +94,7 @@ func renderHeader(width int, file string, fallbackTitle string, label string) st
 	}
 	labelWidth := max(lipgloss.Width(label), 8)
 	leftWidth := max(innerWidth-labelWidth, 0)
-	path = truncateWidth(path, max(leftWidth-padding, 0))
+	path = text.TruncateWidth(path, max(leftWidth-padding, 0))
 	left := lipgloss.NewStyle().
 		Width(leftWidth).
 		PaddingLeft(padding).
@@ -123,7 +105,7 @@ func renderHeader(width int, file string, fallbackTitle string, label string) st
 		Align(lipgloss.Right).
 		Bold(true).
 		MaxHeight(1).
-		Render(truncateWidth(label, innerWidth))
+		Render(text.TruncateWidth(label, innerWidth))
 	return lipgloss.JoinHorizontal(
 		lipgloss.Top,
 		left,
@@ -137,7 +119,7 @@ func renderFooter(width int, commands string, position string) string {
 	innerWidth := max(width, 0)
 	posWidth := min(lipgloss.Width(position), innerWidth)
 	leftWidth := max(innerWidth-posWidth, 0)
-	commands = truncateWidth(commands, max(leftWidth-padding, 0))
+	commands = text.TruncateWidth(commands, max(leftWidth-padding, 0))
 	left := lipgloss.NewStyle().
 		Width(leftWidth).
 		PaddingLeft(padding).
@@ -147,7 +129,7 @@ func renderFooter(width int, commands string, position string) string {
 		Width(posWidth).
 		Align(lipgloss.Right).
 		MaxHeight(1).
-		Render(truncateWidth(position, posWidth))
+		Render(text.TruncateWidth(position, posWidth))
 	return lipgloss.JoinHorizontal(
 		lipgloss.Top,
 		left,

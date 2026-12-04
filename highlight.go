@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"path/filepath"
 	"strings"
 	"unicode/utf8"
 
@@ -27,47 +26,25 @@ import (
 	"github.com/smacker/go-tree-sitter/typescript/tsx"
 	"github.com/smacker/go-tree-sitter/typescript/typescript"
 	"github.com/smacker/go-tree-sitter/yaml"
+
+	"github.com/mohith-krishna-mahesh/go-textkit/lang"
+	"github.com/mohith-krishna-mahesh/go-textkit/token"
 )
 
-// HighlightSpan represents a colored character range on a specific line (rune-indexed)
-type HighlightSpan struct {
-	StartCol int
-	EndCol   int
-	Style    string // ANSI escape sequence for foreground color
-	Priority int
-}
-
-// Highlighter stores syntax highlighting state powered by Tree-Sitter
+// Highlighter is Goose's Tree-Sitter implementation of the go-textkit
+// highlight.Highlighter interface.
+//
+// The grammars and S-expression queries stay here, because they depend on cgo.
+// What it returns is semantic: theme.go decides what a keyword looks like, so
+// a GUI client could reuse the same spans with a different palette.
 type Highlighter struct {
-	parser    *sitter.Parser
-	tree      *sitter.Tree
-	query     *sitter.Query
-	lang      *sitter.Language
-	file      string
-	lineSpans map[int][]HighlightSpan
-	lastLine  int
-	lastSpans []HighlightSpan
+	id      lang.ID
+	parser  *sitter.Parser
+	tree    *sitter.Tree
+	query   *sitter.Query
+	grammar *sitter.Language
+	file    string
 }
-
-// ANSI color escape codes matching Goose's theme
-const (
-	ansiReset   = "\x1b[0m"
-	ansiKeyword = "\x1b[38;5;198m" // Pink / Magenta
-	ansiFunc    = "\x1b[38;5;75m"  // Bright Blue
-	ansiType    = "\x1b[38;5;43m"  // Cyan / Teal
-	ansiString  = "\x1b[38;5;142m" // Olive / Green
-	ansiComment = "\x1b[38;5;243m" // Gray
-	ansiNumber  = "\x1b[38;5;208m" // Orange
-	ansiOper    = "\x1b[38;5;204m" // Salmon / Coral
-	ansiConst   = "\x1b[38;5;141m" // Lavender / Purple
-	ansiProp    = "\x1b[38;5;222m" // Soft Yellow / Peach
-	ansiTag     = "\x1b[38;5;197m" // Crimson / Rose
-	ansiAttr    = "\x1b[38;5;117m" // Sky Blue
-	ansiPunct   = "\x1b[38;5;246m" // Muted Gray
-	ansiIdent   = "\x1b[38;5;252m" // Light Gray
-)
-
-// Tree-Sitter S-expression queries for supported languages
 
 const goHighlightQuery = `
 [
@@ -664,131 +641,95 @@ const luaHighlightQuery = `
 (number) @number
 `
 
-// detectLanguageFromShebang inspects the first line of content for a shebang interpreter
-func detectLanguageFromShebang(content string) (*sitter.Language, string) {
-	if !strings.HasPrefix(content, "#!") {
-		return nil, ""
-	}
-	firstLine := content
-	if idx := strings.IndexByte(content, '\n'); idx != -1 {
-		firstLine = content[:idx]
-	}
-	fields := strings.Fields(strings.TrimPrefix(firstLine, "#!"))
-	if len(fields) == 0 {
-		return nil, ""
-	}
-	interp := strings.ToLower(filepath.Base(fields[0]))
-	if interp == "env" {
-		for _, f := range fields[1:] {
-			if !strings.HasPrefix(f, "-") {
-				interp = strings.ToLower(filepath.Base(f))
-				break
-			}
-		}
-	}
-	switch {
-	case strings.HasPrefix(interp, "python"):
-		return python.GetLanguage(), pyHighlightQuery
-	case interp == "bash" || interp == "sh" || interp == "zsh" || interp == "dash" || interp == "ash" || interp == "ksh":
-		return bash.GetLanguage(), bashHighlightQuery
-	case interp == "node" || interp == "nodejs" || interp == "deno" || interp == "bun":
-		return javascript.GetLanguage(), jsHighlightQuery
-	case strings.HasPrefix(interp, "ruby"):
-		return ruby.GetLanguage(), rubyHighlightQuery
-	case strings.HasPrefix(interp, "lua"):
-		return lua.GetLanguage(), luaHighlightQuery
-	default:
-		return nil, ""
-	}
-}
-
-// getLanguageAndQuery selects the Tree-Sitter grammar and query for a file
-func getLanguageAndQuery(file string, content string) (*sitter.Language, string) {
-	ext := strings.ToLower(filepath.Ext(file))
-	base := strings.ToLower(filepath.Base(file))
-
-	switch {
-	case ext == ".go":
+// grammarFor maps a language ID to the Tree-Sitter grammar and query Goose uses
+// for it. Languages without a grammar here fall back to plain text.
+func grammarFor(id lang.ID) (*sitter.Language, string) {
+	switch id {
+	case lang.Go:
 		return golang.GetLanguage(), goHighlightQuery
-	case ext == ".py" || ext == ".pyw":
+	case lang.Python:
 		return python.GetLanguage(), pyHighlightQuery
-	case ext == ".js" || ext == ".mjs" || ext == ".cjs":
+	case lang.JavaScript:
 		return javascript.GetLanguage(), jsHighlightQuery
-	case ext == ".ts" || ext == ".mts" || ext == ".cts":
+	case lang.TypeScript:
 		return typescript.GetLanguage(), tsHighlightQuery
-	case ext == ".tsx" || ext == ".jsx":
+	case lang.TSX:
 		return tsx.GetLanguage(), tsxHighlightQuery
-	case ext == ".rs":
+	case lang.Rust:
 		return rust.GetLanguage(), rustHighlightQuery
-	case ext == ".c" || ext == ".h":
+	case lang.C:
 		return c.GetLanguage(), cHighlightQuery
-	case ext == ".cpp" || ext == ".cc" || ext == ".cxx" || ext == ".hpp" || ext == ".hh" || ext == ".hxx":
+	case lang.Cpp:
 		return cpp.GetLanguage(), cppHighlightQuery
-	case ext == ".cs":
+	case lang.CSharp:
 		return csharp.GetLanguage(), csharpHighlightQuery
-	case ext == ".java":
+	case lang.Java:
 		return java.GetLanguage(), javaHighlightQuery
-	case ext == ".rb" || base == "gemfile" || base == "rakefile":
+	case lang.Ruby:
 		return ruby.GetLanguage(), rubyHighlightQuery
-	case ext == ".sh" || ext == ".bash" || ext == ".zsh" || ext == ".tape" || base == "makefile":
+	case lang.Bash:
 		return bash.GetLanguage(), bashHighlightQuery
-	case ext == ".html" || ext == ".htm":
+	case lang.HTML:
 		return html.GetLanguage(), htmlHighlightQuery
-	case ext == ".css":
+	case lang.CSS:
 		return css.GetLanguage(), cssHighlightQuery
-	case ext == ".yaml" || ext == ".yml" || ext == ".json":
+	case lang.YAML, lang.JSON:
+		// The YAML grammar covers JSON too.
 		return yaml.GetLanguage(), yamlHighlightQuery
-	case ext == ".toml" || base == "cargo.lock":
+	case lang.TOML:
 		return toml.GetLanguage(), tomlHighlightQuery
-	case ext == ".md" || ext == ".markdown":
+	case lang.Markdown:
 		return markdown.GetLanguage(), markdownHighlightQuery
-	case ext == ".sql":
+	case lang.SQL:
 		return sql.GetLanguage(), sqlHighlightQuery
-	case ext == ".lua":
+	case lang.Lua:
 		return lua.GetLanguage(), luaHighlightQuery
-	case ext == ".dockerfile" || base == "dockerfile" || base == "containerfile":
+	case lang.Dockerfile:
 		return dockerfile.GetLanguage(), dockerfileHighlightQuery
 	default:
-		return detectLanguageFromShebang(content)
+		return nil, ""
 	}
 }
 
-// captureToANSI maps a Tree-Sitter capture name to an ANSI escape sequence
-func captureToANSI(name string) string {
+// kindForCapture maps a Tree-Sitter capture name onto go-textkit's vocabulary.
+func kindForCapture(name string) token.Kind {
 	switch {
 	case strings.HasPrefix(name, "keyword"):
-		return ansiKeyword
-	case strings.HasPrefix(name, "function"), strings.HasPrefix(name, "method"):
-		return ansiFunc
+		return token.Keyword
+	case strings.HasPrefix(name, "function"):
+		return token.Function
+	case strings.HasPrefix(name, "method"):
+		return token.Method
 	case strings.HasPrefix(name, "type"):
-		return ansiType
+		return token.Type
 	case strings.HasPrefix(name, "string"), strings.HasPrefix(name, "character"):
-		return ansiString
+		return token.String
 	case strings.HasPrefix(name, "number"), strings.HasPrefix(name, "float"):
-		return ansiNumber
-	case strings.HasPrefix(name, "boolean"), strings.HasPrefix(name, "constant.builtin"):
-		return ansiConst
+		return token.Number
+	case strings.HasPrefix(name, "boolean"):
+		return token.Boolean
 	case strings.HasPrefix(name, "constant"):
-		return ansiConst
+		return token.Constant
 	case strings.HasPrefix(name, "comment"):
-		return ansiComment
+		return token.Comment
 	case strings.HasPrefix(name, "operator"):
-		return ansiOper
+		return token.Operator
 	case strings.HasPrefix(name, "field"), strings.HasPrefix(name, "property"):
-		return ansiProp
+		return token.Field
 	case strings.HasPrefix(name, "tag"):
-		return ansiTag
+		return token.Tag
 	case strings.HasPrefix(name, "attribute"):
-		return ansiAttr
+		return token.Attribute
 	case strings.HasPrefix(name, "punctuation"):
-		return ansiPunct
+		return token.Punctuation
 	default:
-		return ansiIdent
+		return token.Variable
 	}
 }
 
-// capturePriority returns precedence when multiple captures cover the exact same span
-func capturePriority(name string) int {
+// priorityForCapture returns precedence when multiple captures cover the same
+// span.
+func priorityForCapture(name string) int {
 	switch {
 	case strings.HasPrefix(name, "comment"):
 		return 9
@@ -814,7 +755,8 @@ func capturePriority(name string) int {
 	}
 }
 
-// byteColToRuneCol safely converts a 0-indexed byte column to a 0-indexed rune column
+// byteColToRuneCol safely converts a 0-indexed byte column to a 0-indexed rune
+// column.
 func byteColToRuneCol(line string, byteCol int) int {
 	if byteCol <= 0 {
 		return 0
@@ -825,44 +767,28 @@ func byteColToRuneCol(line string, byteCol int) int {
 	return utf8.RuneCountInString(line[:byteCol])
 }
 
-// newHighlighter creates and initializes a Tree-Sitter highlighter
-func newHighlighter(file string, content string) *Highlighter {
-	lang, queryStr := getLanguageAndQuery(file, content)
-	if lang == nil || queryStr == "" {
-		return &Highlighter{
-			file:      file,
-			lineSpans: make(map[int][]HighlightSpan),
-			lastLine:  -1,
-		}
+// newHighlighter builds a highlighter for file. Detection happens without
+// content; a buffer that later gains a shebang is re-detected in Highlight.
+func newHighlighter(file string) *Highlighter {
+	id := lang.Detect(file, "")
+	h := &Highlighter{id: id, file: file}
+
+	grammar, query := grammarFor(id)
+	if grammar == nil || query == "" {
+		return h
 	}
-
 	parser := sitter.NewParser()
-	parser.SetLanguage(lang)
-
-	query, err := sitter.NewQuery([]byte(queryStr), lang)
+	parser.SetLanguage(grammar)
+	q, err := sitter.NewQuery([]byte(query), grammar)
 	if err != nil {
 		parser.Close()
-		return &Highlighter{
-			file:      file,
-			lineSpans: make(map[int][]HighlightSpan),
-			lastLine:  -1,
-		}
+		return h
 	}
-
-	h := &Highlighter{
-		parser:    parser,
-		query:     query,
-		lang:      lang,
-		file:      file,
-		lineSpans: make(map[int][]HighlightSpan),
-		lastLine:  -1,
-	}
-
-	h.highlight(content)
+	h.parser, h.query, h.grammar = parser, q, grammar
 	return h
 }
 
-// Close releases parser, query, and tree C memory
+// Close releases parser, query and tree memory.
 func (h *Highlighter) Close() {
 	if h == nil {
 		return
@@ -881,38 +807,39 @@ func (h *Highlighter) Close() {
 	}
 }
 
-// highlight parses buffer content using Tree-Sitter and extracts highlight spans
-func (h *Highlighter) highlight(content string) {
-	clear(h.lineSpans)
-	h.lastLine = -1
-	h.lastSpans = nil
+// Highlight parses content and returns its spans, keyed by 0-based line.
+func (h *Highlighter) Highlight(content string) token.Set {
+	set := token.NewSet()
+	if h == nil {
+		return set
+	}
 
 	if h.parser == nil || h.query == nil {
-		// Attempt lazy detection if content newly has a shebang
-		if h.lang == nil && len(content) > 0 {
-			if lang, queryStr := detectLanguageFromShebang(content); lang != nil && queryStr != "" {
-				parser := sitter.NewParser()
-				parser.SetLanguage(lang)
-				query, err := sitter.NewQuery([]byte(queryStr), lang)
-				if err == nil {
-					h.parser = parser
-					h.query = query
-					h.lang = lang
-				} else {
-					parser.Close()
-					return
-				}
-			} else {
-				return
-			}
-		} else {
-			return
+		// A scratch buffer can gain a shebang after it was created.
+		if h.id != lang.Plain {
+			return set
 		}
+		id := lang.FromShebang(content)
+		if id == lang.Plain {
+			return set
+		}
+		grammar, query := grammarFor(id)
+		if grammar == nil || query == "" {
+			return set
+		}
+		parser := sitter.NewParser()
+		parser.SetLanguage(grammar)
+		q, err := sitter.NewQuery([]byte(query), grammar)
+		if err != nil {
+			parser.Close()
+			return set
+		}
+		h.id, h.grammar, h.parser, h.query = id, grammar, parser, q
 	}
 
 	tree, err := h.parser.ParseCtx(context.Background(), nil, []byte(content))
 	if err != nil || tree == nil {
-		return
+		return set
 	}
 	if h.tree != nil {
 		h.tree.Close()
@@ -921,7 +848,6 @@ func (h *Highlighter) highlight(content string) {
 
 	cursor := sitter.NewQueryCursor()
 	defer cursor.Close()
-
 	cursor.Exec(h.query, tree.RootNode())
 
 	lines := strings.Split(content, "\n")
@@ -932,14 +858,13 @@ func (h *Highlighter) highlight(content string) {
 		if !ok || match == nil {
 			break
 		}
-
 		for _, capture := range match.Captures {
 			node := capture.Node
 			startPoint := node.StartPoint()
 			endPoint := node.EndPoint()
-			captureName := h.query.CaptureNameForId(capture.Index)
-			color := captureToANSI(captureName)
-			prio := capturePriority(captureName)
+			name := h.query.CaptureNameForId(capture.Index)
+			kind := kindForCapture(name)
+			prio := priorityForCapture(name)
 
 			startRow := int(startPoint.Row)
 			endRow := int(endPoint.Row)
@@ -955,53 +880,22 @@ func (h *Highlighter) highlight(content string) {
 				if row == startRow {
 					startCol = byteColToRuneCol(lineStr, int(startPoint.Column))
 				}
-
 				endCol := lineRuneCount
 				if row == endRow {
 					endCol = byteColToRuneCol(lineStr, int(endPoint.Column))
 				}
-
 				if endCol <= startCol {
 					continue
 				}
 
-				h.lineSpans[row] = append(h.lineSpans[row], HighlightSpan{
-					StartCol: startCol,
-					EndCol:   endCol,
-					Style:    color,
+				set.Add(row, token.Span{
+					Start:    startCol,
+					End:      endCol,
+					Kind:     kind,
 					Priority: prio,
 				})
 			}
 		}
 	}
-}
-
-// getStyleAt returns the ANSI color sequence for a rune at (line, col), or empty string if unstyled
-func (h *Highlighter) getStyleAt(line, col int) string {
-	if h == nil {
-		return ""
-	}
-	var spans []HighlightSpan
-	if line == h.lastLine {
-		spans = h.lastSpans
-	} else {
-		spans = h.lineSpans[line]
-		h.lastLine = line
-		h.lastSpans = spans
-	}
-	// Narrowest matching span wins; ties break by higher priority, then later capture
-	bestStyle := ""
-	bestLen := int(^uint(0) >> 1)
-	bestPrio := -1
-	for _, span := range spans {
-		if col >= span.StartCol && col < span.EndCol {
-			spanLen := span.EndCol - span.StartCol
-			if spanLen < bestLen || (spanLen == bestLen && span.Priority >= bestPrio) {
-				bestLen = spanLen
-				bestPrio = span.Priority
-				bestStyle = span.Style
-			}
-		}
-	}
-	return bestStyle
+	return set
 }

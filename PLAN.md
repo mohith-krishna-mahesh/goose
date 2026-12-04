@@ -71,29 +71,40 @@ goose help                list all commands
 - LSP client (hand-rolled or lightweight library) — JSON-RPC over stdio to language servers
 - Raw terminal mode — needed for reliable Ctrl+C interception (normally SIGINT) and mouse event reporting
 
-## Repo structure (starting point — flat, single package)
+## Repo structure
+
+Two modules in two repositories. Goose owns the terminal UI; `go-textkit` owns
+everything that is not terminal-specific so a GUI client can reuse it.
 
 ```
 goose/
-├── go.mod
-├── go.sum
-├── README.md
-├── plan.md
+├── go.mod, go.work           # go.work points at ../go-textkit for local builds
 │
-├── main.go                 # entry point, arg parsing, subcommand dispatch
-│
-├── editor.go                 # bubbletea Model + Update + View for the main editor
-├── buffer.go                 # text buffer data structure, insert/delete
-├── cursor.go                 # cursor position + selection (anchor+cursor model)
-├── clipboard.go               # copy/cut/paste, OS clipboard integration
-├── undo.go                    # undo/redo stack
-├── highlight.go                # tree-sitter base layer + LSP semantic token layering
-├── lsp.go                      # LSP client, diagnostics, completion
-├── filebrowser.go              # Ctrl+O popup sub-model
-├── recents.go                  # reads/writes persisted recents file
-├── config.go                   # config directory/file handling
-└── commands.go                 # goose / <file> / quack / gander / help dispatch
+├── main.go                   # entry point, arg parsing, subcommand dispatch
+├── commands.go               # goose / <file> / quack / gander / help dispatch
+├── editor.go                 # bubbletea Model + Update + View
+├── keybinds.go               # movement, selection, editing, clipboard, rendering
+├── highlight.go              # tree-sitter grammars + queries (cgo, Goose only)
+├── theme.go                  # token.Kind → ANSI colour
+├── utils.go                  # window chrome, recents, error reporting
+└── viewer.go                 # read-only rendered view (quack)
+
+../go-textkit/                 # github.com/mohith-krishna-mahesh/go-textkit
+├── token/                    # Kind, Span, Set — span lookup with precedence
+├── lang/                     # Detect(path, content), FromShebang
+├── text/                     # graphemes, Buffer, History, Invisibles
+├── diff/                     # Lines, Hunks, Stats
+├── highlight/                # Highlighter interface, Func/None adapters
+└── chroma/                   # pure-Go highlighter behind the same interface
 ```
+
+### Why the split
+
+- The harness and any GUI client need the buffer, undo history, highlight spans
+  and diff view, but must not inherit a TUI or a C parser.
+- `go-textkit` is cgo-free; Goose keeps Tree-Sitter for accuracy.
+- Highlighting returns semantic spans (`token.Kind`), so the same result drives
+  ANSI in the terminal and paints in a GUI.
 
 
 import (
