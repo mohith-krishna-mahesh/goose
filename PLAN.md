@@ -78,7 +78,8 @@ everything that is not terminal-specific so a GUI client can reuse it.
 
 ```
 goose/
-├── go.mod, go.work           # go.work points at ../go-textkit for local builds
+├── go.mod                    # requires the tagged go-textkit release
+├── go.work (gitignored)      # optional: points at ../go-textkit for local hacking
 │
 ├── main.go                   # entry point, arg parsing, subcommand dispatch
 ├── commands.go               # goose / <file> / quack / gander / help dispatch

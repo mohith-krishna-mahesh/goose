@@ -8,3 +8,8 @@ goose-scratch-*
 # OS junk
 .DS_Store
 .freebuff
+
+# go.work pins a sibling ../go-textkit checkout for local development;
+# keep it local so fresh clones build from the published module.
+/go.work
+/go.work.sum

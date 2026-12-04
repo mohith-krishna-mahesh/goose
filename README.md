@@ -73,41 +73,36 @@ editing `theme.go`, not the parser.
 
 ## Building from source
 
-`go.work` points at `../go-textkit`, so a plain build works before the module is
-published. Clone the two repos side by side:
+Goose builds against the tagged [go-textkit](https://github.com/mohith-krishna-mahesh/go-textkit)
+release, so one clone is enough:
 
 ```bash
 git clone https://github.com/mohith-krishna-mahesh/goose.git
-git clone https://github.com/mohith-krishna-mahesh/go-textkit.git
 cd goose
 go build -o goose .
 ```
 
-With a different layout, edit the two paths in `go.work` (or delete `go.work`
-and let the published module resolve normally).
+### Working on go-textkit at the same time
 
-### Using go-textkit from another project
-
-`go-textkit` is designed to be its own repository. Publish it once:
+`go.work` is deliberately gitignored, because it points at a sibling checkout.
+To edit `go-textkit` and see the changes in Goose immediately, check both repos
+out side by side and create it:
 
 ```sh
-cd go-textkit
-git init && git add . && git commit -m "go-textkit v0.1.0"
-git remote add origin git@github.com:mohith-krishna-mahesh/go-textkit.git
-git push -u origin main
-git tag v0.1.0 && git push origin v0.1.0
+go work init .
+go work use ../go-textkit
+go work edit -replace=github.com/mohith-krishna-mahesh/go-textkit@v0.1.0=../go-textkit
 ```
 
-Then consume it the normal way from any module:
+Delete `go.work` to go back to building against the published release.
+
+## Using go-textkit from another project
+
+Releases are tagged, so any module can pull the packages it needs:
 
 ```sh
 go get github.com/mohith-krishna-mahesh/go-textkit@v0.1.0
 ```
-
-Keep `go.work` for local development: its `replace` line pins your checkout.
-Remove that line to build against the published tag instead. Note that
-`go mod tidy` in this module resolves the real module, so run it after the
-first tag exists.
 
 ## License
 
