@@ -248,7 +248,7 @@ func (m editorModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 						Affirmative("Save").
 						Negative("Don't Save"),
 				),
-			)
+			).WithTheme(hackerHuhTheme{})
 			return m, m.prompt.Init()
 		case "ctrl+q":
 			return m, m.quit()
@@ -265,20 +265,24 @@ func (m editorModel) View() tea.View {
 	if m.prompt != nil {
 		v := tea.NewView(m.renderPrompt())
 		v.AltScreen = true
+		applyHackerViewColors(&v)
 		return v
 	}
 	if m.pickerActive {
 		v := tea.NewView(m.renderFilePicker())
 		v.AltScreen = true
+		applyHackerViewColors(&v)
 		return v
 	}
 	v := tea.NewView(m.renderEditor())
 	v.AltScreen = true
+	applyHackerViewColors(&v)
 	cursor := tea.NewCursor(
 		m.visualColumn()-m.scrollCol,
 		m.cursorLine-m.scrollLine+2,
 	)
 	cursor.Shape = tea.CursorBar
+	cursor.Color = hackerLipglossColor(colorBrightForeground)
 	v.Cursor = cursor
 	return v
 }
@@ -293,14 +297,17 @@ func startEditor(file string, content string) {
 	picker.ShowSize = false
 	picker.ShowPermissions = false
 	picker.Styles = filepicker.Styles{
-		DisabledCursor: lipgloss.NewStyle().Faint(true),
-		DisabledFile:   lipgloss.NewStyle().Faint(true),
-		Cursor:         lipgloss.NewStyle().Bold(true),
-		Directory:      lipgloss.NewStyle().Bold(true),
-		File:           lipgloss.NewStyle(),
-		Permission:     lipgloss.NewStyle().Faint(true),
-		Selected:       lipgloss.NewStyle().Bold(true),
-		Symlink:        lipgloss.NewStyle().Faint(true),
+		DisabledCursor:   lipgloss.NewStyle().Foreground(hackerLipglossColor(colorMuted)).Faint(true),
+		DisabledFile:     lipgloss.NewStyle().Foreground(hackerLipglossColor(colorMuted)).Faint(true),
+		DisabledSelected: lipgloss.NewStyle().Foreground(hackerLipglossColor(colorMuted)).Faint(true),
+		Cursor:           lipgloss.NewStyle().Foreground(hackerLipglossColor(colorAccent)).Bold(true),
+		Directory:        lipgloss.NewStyle().Foreground(hackerLipglossColor(colorBlue)).Bold(true),
+		File:             lipgloss.NewStyle().Foreground(hackerLipglossColor(colorForeground)),
+		Permission:       lipgloss.NewStyle().Foreground(hackerLipglossColor(colorMuted)).Faint(true),
+		Selected:         lipgloss.NewStyle().Foreground(hackerLipglossColor(colorAccent)).Bold(true),
+		Symlink:          lipgloss.NewStyle().Foreground(hackerLipglossColor(colorCyan)).Faint(true),
+		FileSize:         lipgloss.NewStyle().Foreground(hackerLipglossColor(colorMuted)),
+		EmptyDirectory:   lipgloss.NewStyle().Foreground(hackerLipglossColor(colorMuted)).Italic(true),
 	}
 	buf := text.NewBuffer(content)
 	hl := newHighlighter(file)

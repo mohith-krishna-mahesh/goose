@@ -257,7 +257,9 @@ func (m editorModel) renderContent() string {
 		line := m.buf.Line(i)
 		if line == "" {
 			if m.isSelected(i, 0) && m.scrollCol == 0 && m.width > 0 {
-				b.WriteString("\x1b[7m \x1b[0m")
+				b.WriteString(ansiSelection())
+				b.WriteByte(' ')
+				b.WriteString(ansiReset)
 			}
 			if i < endLine-1 {
 				b.WriteByte('\n')
@@ -291,7 +293,7 @@ func (m editorModel) renderContent() string {
 				}
 				desiredStyle := ""
 				if selected {
-					desiredStyle = "\x1b[7m"
+					desiredStyle = ansiSelection()
 				} else {
 					desiredStyle = ansiForKind(m.marks.At(i, runeCol))
 				}
@@ -381,17 +383,23 @@ func (m editorModel) renderFilePicker() string {
 	const contentWidth = filePickerWidth - 4
 	header := lipgloss.NewStyle().
 		Width(contentWidth).
+		Foreground(hackerLipglossColor(colorAccent)).
+		Background(hackerLipglossColor(colorSurface)).
 		Bold(true).
 		PaddingLeft(1).
 		Render(m.picker.CurrentDirectory)
 	footer := lipgloss.NewStyle().
 		Width(contentWidth).
+		Foreground(hackerLipglossColor(colorMuted)).
+		Background(hackerLipglossColor(colorSurface)).
 		Align(lipgloss.Center).
 		Faint(true).
 		Render("↑ ↓ Navigate   Enter Open   Backspace Up   Esc Close")
 	list := lipgloss.NewStyle().
 		Width(contentWidth).
 		Height(filePickerListHeight).
+		Foreground(hackerLipglossColor(colorForeground)).
+		Background(hackerLipglossColor(colorBackground)).
 		Render(m.picker.View())
 	content := lipgloss.JoinVertical(
 		lipgloss.Left,
@@ -404,7 +412,10 @@ func (m editorModel) renderFilePicker() string {
 	box := lipgloss.NewStyle().
 		Width(filePickerWidth).
 		Height(filePickerHeight).
+		Foreground(hackerLipglossColor(colorForeground)).
+		Background(hackerLipglossColor(colorElevated)).
 		Border(lipgloss.RoundedBorder()).
+		BorderForeground(hackerLipglossColor(colorBorderFocused)).
 		Padding(1, 1).
 		Render(content)
 	return lipgloss.Place(
@@ -421,7 +432,10 @@ func (m editorModel) renderPrompt() string {
 	const width = 50
 	style := lipgloss.NewStyle().
 		Width(width).
+		Foreground(hackerLipglossColor(colorForeground)).
+		Background(hackerLipglossColor(colorElevated)).
 		Border(lipgloss.RoundedBorder()).
+		BorderForeground(hackerLipglossColor(colorBorderFocused)).
 		Padding(1, 2)
 	box := style.Render(m.prompt.View())
 	return lipgloss.Place(
@@ -671,7 +685,7 @@ func (m *editorModel) saveAs() tea.Cmd {
 					return nil
 				}),
 		),
-	)
+	).WithTheme(hackerHuhTheme{})
 	return m.prompt.Init()
 }
 
@@ -689,6 +703,6 @@ func (m *editorModel) quit() tea.Cmd {
 				Affirmative("Save").
 				Negative("Don't Save"),
 		),
-	)
+	).WithTheme(hackerHuhTheme{})
 	return m.prompt.Init()
 }

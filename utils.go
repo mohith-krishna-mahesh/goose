@@ -106,11 +106,15 @@ func renderHeader(width int, file string, fallbackTitle string, label string) st
 	path = text.TruncateWidth(path, max(leftWidth-padding, 0))
 	left := lipgloss.NewStyle().
 		Width(leftWidth).
+		Foreground(hackerLipglossColor(colorForeground)).
+		Background(hackerLipglossColor(colorSurface)).
 		PaddingLeft(padding).
 		MaxHeight(1).
 		Render(path)
 	right := lipgloss.NewStyle().
 		Width(min(labelWidth, innerWidth)).
+		Foreground(hackerLipglossColor(colorGreen)).
+		Background(hackerLipglossColor(colorSurface)).
 		Align(lipgloss.Right).
 		Bold(true).
 		MaxHeight(1).
@@ -131,11 +135,15 @@ func renderFooter(width int, commands string, position string) string {
 	commands = text.TruncateWidth(commands, max(leftWidth-padding, 0))
 	left := lipgloss.NewStyle().
 		Width(leftWidth).
+		Foreground(hackerLipglossColor(colorMuted)).
+		Background(hackerLipglossColor(colorSurface)).
 		PaddingLeft(padding).
 		MaxHeight(1).
 		Render(commands)
 	right := lipgloss.NewStyle().
 		Width(posWidth).
+		Foreground(hackerLipglossColor(colorAccent)).
+		Background(hackerLipglossColor(colorSurface)).
 		Align(lipgloss.Right).
 		MaxHeight(1).
 		Render(text.TruncateWidth(position, posWidth))
@@ -150,16 +158,24 @@ func renderFooter(width int, commands string, position string) string {
 func renderWindow(width int, height int, header string, content string, footer string) string {
 	headerBox := lipgloss.NewStyle().
 		Width(max(width, 0)).
+		Foreground(hackerLipglossColor(colorForeground)).
+		Background(hackerLipglossColor(colorSurface)).
 		BorderStyle(lipgloss.NormalBorder()).
+		BorderForeground(hackerLipglossColor(colorBorder)).
 		BorderBottom(true).
 		Render(header)
 	contentBox := lipgloss.NewStyle().
 		Width(max(width, 0)).
 		Height(max(height-4, 0)).
+		Foreground(hackerLipglossColor(colorForeground)).
+		Background(hackerLipglossColor(colorBackground)).
 		Render(content)
 	footerBox := lipgloss.NewStyle().
 		Width(max(width, 0)).
+		Foreground(hackerLipglossColor(colorForeground)).
+		Background(hackerLipglossColor(colorSurface)).
 		BorderStyle(lipgloss.NormalBorder()).
+		BorderForeground(hackerLipglossColor(colorBorder)).
 		BorderTop(true).
 		Render(footer)
 	return lipgloss.JoinVertical(

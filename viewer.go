@@ -44,8 +44,8 @@ func (m *viewerModel) renderMarkdown() {
 		wrapWidth = m.width - 4
 	}
 	renderer, err := glamour.NewTermRenderer(
-		glamour.WithStandardStyle("dark"),
 		glamour.WithEnvironmentConfig(),
+		glamour.WithStyles(hackerMarkdownStyles()),
 		glamour.WithWordWrap(wrapWidth),
 	)
 	if err != nil {
@@ -144,11 +144,13 @@ func (m viewerModel) View() tea.View {
 	if !m.ready {
 		v := tea.NewView("")
 		v.AltScreen = true
+		applyHackerViewColors(&v)
 		return v
 	}
 	v := tea.NewView(m.renderViewer())
 	v.AltScreen = true
 	v.MouseMode = tea.MouseModeCellMotion
+	applyHackerViewColors(&v)
 	return v
 }
 
