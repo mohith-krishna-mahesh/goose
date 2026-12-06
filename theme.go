@@ -2,14 +2,9 @@ package main
 
 import "github.com/mohith-krishna-mahesh/go-textkit/token"
 
-// This file is the terminal-specific half of highlighting. go-textkit returns
-// semantic token kinds; this maps them to ANSI foreground colours. A GUI client
-// would map the same kinds to paints instead, which is the point of the split.
-
 const ansiReset = "\x1b[0m"
 
-// ansiForKind returns the ANSI foreground sequence for a token kind, or the
-// empty string for unhighlighted text.
+// returns the ANSI foreground sequence for a token kind, or the empty string for unhighlighted text
 func ansiForKind(kind token.Kind) string {
 	switch kind {
 	case token.Keyword:

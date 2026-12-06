@@ -31,12 +31,7 @@ import (
 	"github.com/mohith-krishna-mahesh/go-textkit/token"
 )
 
-// Highlighter is Goose's Tree-Sitter implementation of the go-textkit
-// highlight.Highlighter interface.
-//
-// The grammars and S-expression queries stay here, because they depend on cgo.
-// What it returns is semantic: theme.go decides what a keyword looks like, so
-// a GUI client could reuse the same spans with a different palette.
+// tree-sitter-based implementation of go-textkit's highlight
 type Highlighter struct {
 	id      lang.ID
 	parser  *sitter.Parser
@@ -641,8 +636,7 @@ const luaHighlightQuery = `
 (number) @number
 `
 
-// grammarFor maps a language ID to the Tree-Sitter grammar and query Goose uses
-// for it. Languages without a grammar here fall back to plain text.
+// maps a language ID to the Tree-Sitter grammar and query Goose uses for it
 func grammarFor(id lang.ID) (*sitter.Language, string) {
 	switch id {
 	case lang.Go:
@@ -674,7 +668,6 @@ func grammarFor(id lang.ID) (*sitter.Language, string) {
 	case lang.CSS:
 		return css.GetLanguage(), cssHighlightQuery
 	case lang.YAML, lang.JSON:
-		// The YAML grammar covers JSON too.
 		return yaml.GetLanguage(), yamlHighlightQuery
 	case lang.TOML:
 		return toml.GetLanguage(), tomlHighlightQuery
@@ -691,7 +684,7 @@ func grammarFor(id lang.ID) (*sitter.Language, string) {
 	}
 }
 
-// kindForCapture maps a Tree-Sitter capture name onto go-textkit's vocabulary.
+// maps a Tree-Sitter capture name onto go-textkit's vocabulary
 func kindForCapture(name string) token.Kind {
 	switch {
 	case strings.HasPrefix(name, "keyword"):
@@ -727,8 +720,7 @@ func kindForCapture(name string) token.Kind {
 	}
 }
 
-// priorityForCapture returns precedence when multiple captures cover the same
-// span.
+// returns precedence when multiple captures cover the same span
 func priorityForCapture(name string) int {
 	switch {
 	case strings.HasPrefix(name, "comment"):
@@ -755,8 +747,7 @@ func priorityForCapture(name string) int {
 	}
 }
 
-// byteColToRuneCol safely converts a 0-indexed byte column to a 0-indexed rune
-// column.
+// safely converts a 0-indexed byte column to a 0-indexed rune column
 func byteColToRuneCol(line string, byteCol int) int {
 	if byteCol <= 0 {
 		return 0
@@ -767,8 +758,7 @@ func byteColToRuneCol(line string, byteCol int) int {
 	return utf8.RuneCountInString(line[:byteCol])
 }
 
-// newHighlighter builds a highlighter for file. Detection happens without
-// content; a buffer that later gains a shebang is re-detected in Highlight.
+// builds a highlighter for file
 func newHighlighter(file string) *Highlighter {
 	id := lang.Detect(file, "")
 	h := &Highlighter{id: id, file: file}
@@ -788,7 +778,7 @@ func newHighlighter(file string) *Highlighter {
 	return h
 }
 
-// Close releases parser, query and tree memory.
+// releases parser, query and tree memory
 func (h *Highlighter) Close() {
 	if h == nil {
 		return
@@ -807,7 +797,7 @@ func (h *Highlighter) Close() {
 	}
 }
 
-// Highlight parses content and returns its spans, keyed by 0-based line.
+// parses content and returns its spans, keyed by 0-based line
 func (h *Highlighter) Highlight(content string) token.Set {
 	set := token.NewSet()
 	if h == nil {
@@ -815,7 +805,6 @@ func (h *Highlighter) Highlight(content string) token.Set {
 	}
 
 	if h.parser == nil || h.query == nil {
-		// A scratch buffer can gain a shebang after it was created.
 		if h.id != lang.Plain {
 			return set
 		}
